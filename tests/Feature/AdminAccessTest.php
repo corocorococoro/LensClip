@@ -51,6 +51,13 @@ class AdminAccessTest extends TestCase
         $response->assertStatus(200);
     }
 
+    public function test_admin_log_filters_must_be_valid(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->getJson('/admin/logs?date=2026-02-30&level=invalid&page=0')
+            ->assertUnprocessable()->assertJsonValidationErrors(['date', 'level', 'page']);
+    }
+
     public function test_admin_can_access_admin_settings(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

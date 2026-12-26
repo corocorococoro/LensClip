@@ -7,6 +7,7 @@ use App\Models\Observation;
 use App\Models\Tag;
 use App\Models\User;
 use App\Support\DispatchObservationJob;
+use App\Support\ExifGps;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -59,7 +60,7 @@ class ObservationService
 
             // Generate thumbnail synchronously (fast ~50–100 ms) so the Processing page
             // can display the photo immediately via the /observations/{id}/thumb route.
-            $manager = new ImageManager(new Driver);
+            $manager = new ImageManager(new Driver, decodeAnimation: false);
             $image = $manager->read($tempPath);
             $image->orient();
             $image->scaleDown(width: 300);
@@ -90,10 +91,7 @@ class ObservationService
             'user_id' => $user->id,
         ]);
 
-        Log::info('Observation created, dispatching analysis job', [
-            'original_path' => $originalPath,
-            'has_gps' => ! empty($gps),
-        ]);
+        Log::info('Observation created, dispatching analysis job');
 
         return $observation;
     }
@@ -106,78 +104,12 @@ class ObservationService
         try {
             $exif = @exif_read_data($imagePath);
 
-            if (! $exif || ! isset($exif['GPSLatitude'], $exif['GPSLongitude'])) {
-                return [];
-            }
-
-            $latitude = $this->convertGpsToDecimal(
-                $exif['GPSLatitude'],
-                $exif['GPSLatitudeRef'] ?? 'N'
-            );
-
-            $longitude = $this->convertGpsToDecimal(
-                $exif['GPSLongitude'],
-                $exif['GPSLongitudeRef'] ?? 'E'
-            );
-
-            if ($latitude === null || $longitude === null) {
-                return [];
-            }
-
-            return [
-                'latitude' => $latitude,
-                'longitude' => $longitude,
-            ];
+            return is_array($exif) ? ExifGps::coordinates($exif) : [];
         } catch (\Exception $e) {
             Log::debug('Failed to extract GPS from EXIF', ['exception' => $e::class]);
 
             return [];
         }
-    }
-
-    /**
-     * Convert GPS coordinates from EXIF format to decimal degrees.
-     */
-    protected function convertGpsToDecimal(array $coords, string $ref): ?float
-    {
-        if (count($coords) !== 3) {
-            return null;
-        }
-
-        $degrees = $this->evalFraction($coords[0]);
-        $minutes = $this->evalFraction($coords[1]);
-        $seconds = $this->evalFraction($coords[2]);
-
-        if ($degrees === null || $minutes === null || $seconds === null) {
-            return null;
-        }
-
-        $decimal = $degrees + ($minutes / 60) + ($seconds / 3600);
-
-        // South and West are negative
-        if (in_array(strtoupper($ref), ['S', 'W'])) {
-            $decimal *= -1;
-        }
-
-        return round($decimal, 7);
-    }
-
-    /**
-     * Evaluate a fraction string (e.g., "35/1") to float.
-     */
-    protected function evalFraction(string $fraction): ?float
-    {
-        $parts = explode('/', $fraction);
-
-        if (count($parts) === 2 && is_numeric($parts[0]) && is_numeric($parts[1]) && $parts[1] != 0) {
-            return (float) $parts[0] / (float) $parts[1];
-        }
-
-        if (is_numeric($fraction)) {
-            return (float) $fraction;
-        }
-
-        return null;
     }
 
     /**

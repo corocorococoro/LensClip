@@ -370,6 +370,16 @@ class AiSettingsTest extends TestCase
         app(GeminiModelRegistry::class)->currentModel();
     }
 
+    public function test_saved_model_names_must_pass_the_same_validation_as_admin_input(): void
+    {
+        $invalid = 'invalid model';
+        Setting::set('gemini_model', $invalid);
+        Setting::set('gemini_allowed_models', json_encode([$invalid => 'test']));
+
+        $this->expectException(InvalidArgumentException::class);
+        app(GeminiModelRegistry::class)->currentModel();
+    }
+
     public function test_registry_rejects_malformed_saved_allowed_model_rows(): void
     {
         Setting::set('gemini_allowed_models', json_encode([

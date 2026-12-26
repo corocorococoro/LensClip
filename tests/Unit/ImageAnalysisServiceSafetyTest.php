@@ -4,9 +4,12 @@ namespace Tests\Unit;
 
 use App\Services\GeminiModelRegistry;
 use App\Services\ImageAnalysisService;
+use Google\Cloud\Vision\V1\Likelihood;
+use Google\Cloud\Vision\V1\SafeSearchAnnotation;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ImageAnalysisServiceSafetyTest extends TestCase
@@ -265,6 +268,57 @@ class ImageAnalysisServiceSafetyTest extends TestCase
             $this->assertSame('Gemini API key is not configured.', $e->getMessage());
             Http::assertNothingSent();
         }
+    }
+
+    public static function incompleteResults(): array
+    {
+        return [
+            'incomplete' => ['MAX_TOKENS', [], 'incomplete'],
+            'prohibited' => ['PROHIBITED_CONTENT', [], '安全性'],
+            'blocked prompt rating' => ['STOP', ['safetyRatings' => [['blocked' => true]]], '安全性'],
+            'malformed ratings' => ['STOP', ['safetyRatings' => 'invalid'], '安全性'],
+        ];
+    }
+
+    #[DataProvider('incompleteResults')]
+    public function test_unusable_results_are_rejected_even_with_json_content(string $finish, array $feedback, string $message): void
+    {
+        Http::fake(['*' => Http::response([
+            'promptFeedback' => $feedback,
+            'candidates' => [[
+                'finishReason' => $finish,
+                'content' => ['parts' => [['text' => '{"title":"sample"}']]],
+            ]],
+        ])]);
+
+        $this->expectExceptionMessage($message);
+        $this->makeService()->callGeminiForTest('image');
+    }
+
+    public function test_vision_requires_both_safety_ratings(): void
+    {
+        $service = new class(new GeminiModelRegistry) extends ImageAnalysisService
+        {
+            public function check(?SafeSearchAnnotation $annotation): void
+            {
+                $this->checkSafeSearch($annotation);
+            }
+        };
+
+        $rejected = [
+            null,
+            (new SafeSearchAnnotation)->setAdult(Likelihood::UNLIKELY),
+            (new SafeSearchAnnotation)->setAdult(Likelihood::LIKELY)->setViolence(Likelihood::UNLIKELY),
+        ];
+        foreach ($rejected as $annotation) {
+            try {
+                $service->check($annotation);
+                $this->fail('Missing or unsafe rating accepted.');
+            } catch (\Exception $exception) {
+                $this->assertStringContainsString('安全性', $exception->getMessage());
+            }
+        }
+        $service->check((new SafeSearchAnnotation)->setAdult(Likelihood::UNLIKELY)->setViolence(Likelihood::VERY_UNLIKELY));
     }
 
     private function makeService(): object

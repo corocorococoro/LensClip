@@ -54,6 +54,35 @@ class ObservationCreateTest extends TestCase
         $this->assertStringStartsWith('RIFF', Storage::disk('local')->get($thumbLocalPath));
     }
 
+    public function test_excessive_dimensions_are_rejected_before_staging(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+        $this->actingAs(User::factory()->create())
+            ->postJson('/observations', ['image' => UploadedFile::fake()->image('wide.png', 8193, 1)])
+            ->assertUnprocessable()->assertJsonValidationErrors('image');
+
+        $this->assertDatabaseCount('observations', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        Queue::assertNothingPushed();
+    }
+
+    public function test_unreadable_image_does_not_leave_staged_data(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+        $png = UploadedFile::fake()->image('photo.png', 20, 20);
+        $file = UploadedFile::fake()->createWithContent('photo.png', substr($png->get(), 0, 33));
+
+        $this->actingAs(User::factory()->create())
+            ->postJson('/observations', ['image' => $file])
+            ->assertUnprocessable()->assertJsonValidationErrors('image');
+
+        $this->assertDatabaseCount('observations', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        Queue::assertNothingPushed();
+    }
+
     public function test_observation_requires_image(): void
     {
         $user = User::factory()->create();

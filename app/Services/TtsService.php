@@ -41,7 +41,7 @@ class TtsService
 
         // Check cache
         if ($this->isCacheValid($path)) {
-            Log::debug('TTS cache hit', ['key' => $cacheKey]);
+            Log::debug('TTS cache hit');
 
             return [
                 'key' => $cacheKey,
@@ -55,9 +55,7 @@ class TtsService
         // Save to storage
         Storage::disk()->put($path, $audioContent);
 
-        Log::info('TTS generated', [
-            'key' => $cacheKey,
-        ]);
+        Log::info('TTS generated');
 
         return [
             'key' => $cacheKey,
