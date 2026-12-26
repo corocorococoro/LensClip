@@ -27,10 +27,7 @@ class TagController extends Controller
     {
         $validated = $request->validated();
 
-        $tag = Tag::firstOrCreate(
-            ['user_id' => auth()->id(), 'name' => $validated['name']],
-            ['user_id' => auth()->id(), 'name' => $validated['name']]
-        );
+        $tag = Tag::firstOrCreate(['user_id' => auth()->id(), 'name' => $validated['name']]);
 
         return response()->json($tag, 201);
     }
@@ -40,9 +37,7 @@ class TagController extends Controller
      */
     public function destroy(Tag $tag)
     {
-        if ($tag->user_id !== auth()->id()) {
-            abort(403);
-        }
+        $this->authorize('delete', $tag);
 
         $tag->delete();
 

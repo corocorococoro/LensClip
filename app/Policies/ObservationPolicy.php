@@ -20,7 +20,7 @@ class ObservationPolicy
      */
     public function view(User $user, Observation $observation): bool
     {
-        return $user->id === $observation->user_id;
+        return $user->owns($observation);
     }
 
     /**
@@ -36,7 +36,7 @@ class ObservationPolicy
      */
     public function update(User $user, Observation $observation): bool
     {
-        return $user->id === $observation->user_id;
+        return $user->owns($observation);
     }
 
     /**
@@ -44,7 +44,7 @@ class ObservationPolicy
      */
     public function delete(User $user, Observation $observation): bool
     {
-        return $user->id === $observation->user_id;
+        return $user->owns($observation);
     }
 
     /**
@@ -52,7 +52,7 @@ class ObservationPolicy
      */
     public function restore(User $user, Observation $observation): bool
     {
-        return $user->id === $observation->user_id;
+        return $user->owns($observation);
     }
 
     /**
@@ -60,7 +60,7 @@ class ObservationPolicy
      */
     public function forceDelete(User $user, Observation $observation): bool
     {
-        return $user->id === $observation->user_id;
+        return $user->owns($observation);
     }
 
     /**
@@ -68,6 +68,6 @@ class ObservationPolicy
      */
     public function retry(User $user, Observation $observation): bool
     {
-        return $user->id === $observation->user_id && $observation->status === 'failed';
+        return $user->owns($observation) && $observation->status === 'failed';
     }
 }

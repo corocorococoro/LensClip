@@ -54,6 +54,11 @@ class User extends Authenticatable
         ];
     }
 
+    public function owns(Observation|Tag $record): bool
+    {
+        return $this->id !== null && $this->id === $record->user_id;
+    }
+
     /**
      * Check if the user is an admin.
      */
