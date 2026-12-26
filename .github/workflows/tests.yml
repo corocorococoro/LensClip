@@ -23,6 +23,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: composer validate --strict
+      - run: composer audit --locked
+      - run: npm audit
       - run: composer install --no-interaction --prefer-dist
       - run: composer check-platform-reqs
       - run: npm ci
