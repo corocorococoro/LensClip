@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\ImageDimensions;
 use App\Rules\ImageMagicBytes;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -26,11 +27,14 @@ class StoreObservationRequest extends FormRequest
             'upload_id' => ['nullable', 'uuid'],
             'upload_owner_id' => ['required_with:upload_id', 'integer'],
             'image' => [
+                'bail',
                 'required',
-                'image',
+                'file',
                 'max:10240', // 10MB
+                'image',
                 'mimes:jpeg,png,webp,gif',
                 new ImageMagicBytes,
+                new ImageDimensions,
             ],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],

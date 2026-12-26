@@ -3,8 +3,8 @@
 namespace App\Services;
 
 use App\Models\Setting;
+use App\Rules\GeminiModelName;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 class GeminiModelRegistry
@@ -48,11 +48,6 @@ class GeminiModelRegistry
             return $configuredModel;
         }
 
-        Log::error('Configured Gemini model is not allowed.', [
-            'configured_model' => is_string($configuredModel) ? $configuredModel : null,
-            'allowed_models' => array_keys($allowedModels),
-        ]);
-
         throw new InvalidArgumentException('Configured Gemini model is not allowed.');
     }
 
@@ -81,17 +76,11 @@ class GeminiModelRegistry
                 $description = $description['description'] ?? '';
             }
 
-            if (! is_string($model)) {
+            if (! GeminiModelName::isValid($model)) {
                 throw new InvalidArgumentException('Gemini allowed model row is invalid.');
             }
 
             if (! is_string($description) && $description !== null) {
-                throw new InvalidArgumentException('Gemini allowed model row is invalid.');
-            }
-
-            $model = trim($model);
-
-            if ($model === '') {
                 throw new InvalidArgumentException('Gemini allowed model row is invalid.');
             }
 

@@ -141,10 +141,7 @@ class TtsSynthesizeTest extends TestCase
         $result = app(TtsService::class)->synthesize($text);
 
         $this->assertTrue($result['cacheHit']);
-        Log::shouldHaveReceived('debug')->with(
-            'TTS cache hit',
-            ['key' => $key],
-        );
+        Log::shouldHaveReceived('debug')->with('TTS cache hit');
     }
 
     // ---- GET /tts/audio/{key} ----

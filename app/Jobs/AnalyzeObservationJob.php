@@ -3,11 +3,13 @@
 namespace App\Jobs;
 
 use App\Models\Observation;
+use App\Models\Tag;
 use App\Models\User;
 use App\Services\ImageAnalysisService;
 use App\Support\RetriesTransientObservationFailures;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -174,14 +176,11 @@ class AnalyzeObservationJob implements ShouldQueue
             );
         }
 
-        Log::info('AnalyzeObservationJob: Uploading local files to GCS', [
-            'original' => $localOriginalPath,
-            'thumb' => $localThumbPath,
-        ]);
+        Log::info('AnalyzeObservationJob: Normalizing staged image');
 
         // Orient, resize, and re-encode the raw original before uploading to GCS.
         // This work was deferred from the HTTP request handler to keep the redirect fast.
-        $manager = new ImageManager(new Driver);
+        $manager = new ImageManager(new Driver, decodeAnimation: false);
         $image = $manager->read(Storage::disk('local')->get($localOriginalPath));
         $image->orient();
         $image->scaleDown(width: 1024);
@@ -266,10 +265,7 @@ class AnalyzeObservationJob implements ShouldQueue
                 continue;
             }
 
-            $tag = \App\Models\Tag::firstOrCreate(
-                ['user_id' => $observation->user_id, 'name' => $name],
-                ['user_id' => $observation->user_id, 'name' => $name]
-            );
+            $tag = Tag::firstOrCreate(['user_id' => $observation->user_id, 'name' => $name]);
             $tagIds[] = $tag->id;
         }
 
@@ -305,7 +301,7 @@ class AnalyzeObservationJob implements ShouldQueue
             && $observation->processing_token === $this->processingToken;
     }
 
-    private function currentAnalysisQuery(): \Illuminate\Database\Eloquent\Builder
+    private function currentAnalysisQuery(): Builder
     {
         return Observation::whereKey($this->observationId)
             ->where('status', 'processing')

@@ -50,14 +50,14 @@ class TtsController extends Controller
         $path = TtsService::audioPath($key);
 
         if (! Storage::disk()->exists($path)) {
-            Log::warning('TTS stream: file not found', ['key' => $key, 'path' => $path, 'disk' => config('filesystems.default')]);
+            Log::warning('TTS stream: file not found', ['disk' => config('filesystems.default')]);
             abort(404);
         }
 
         try {
             $content = Storage::disk()->get($path);
             $length = strlen($content);
-            Log::debug('TTS stream: serving audio', ['key' => $key, 'bytes' => $length]);
+            Log::debug('TTS stream: serving audio', ['bytes' => $length]);
 
             return response($content, 200, [
                 'Content-Type' => 'audio/mpeg',
@@ -65,7 +65,7 @@ class TtsController extends Controller
                 'Cache-Control' => 'private, max-age=86400',
             ]);
         } catch (\Exception $e) {
-            Log::error('TTS stream: read failed', ['key' => $key, 'exception' => $e::class]);
+            Log::error('TTS stream: read failed', ['exception' => $e::class]);
             abort(500);
         }
     }

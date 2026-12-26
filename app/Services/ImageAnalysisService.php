@@ -54,7 +54,6 @@ class ImageAnalysisService
 
         if ($selectedBbox) {
             Log::info('ImageAnalysisService: Bbox selected, cropping image', [
-                'name' => $selectedBbox['name'],
                 'score' => $selectedBbox['score'],
             ]);
             $result['crop_bbox'] = $selectedBbox;
@@ -70,12 +69,7 @@ class ImageAnalysisService
         Log::info('ImageAnalysisService: Sending image to Gemini');
         $geminiResult = $this->callGemini($imageForGemini);
 
-        Log::info('ImageAnalysisService: Gemini analysis completed', [
-            'title' => $geminiResult['title'] ?? 'N/A',
-            'category' => $geminiResult['category'] ?? 'N/A',
-            'confidence' => $geminiResult['confidence'] ?? 0,
-            'tag_count' => count($geminiResult['tags'] ?? []),
-        ]);
+        Log::info('ImageAnalysisService: Gemini analysis completed');
 
         $result['ai_json'] = $geminiResult;
         $result['gemini_model'] = $this->geminiModel;
@@ -124,19 +118,15 @@ class ImageAnalysisService
 
             $responses = $batchResponse->getResponses();
             if (count($responses) === 0) {
-                return null;
+                throw new \UnexpectedValueException('Vision response missing.');
             }
             $response = $responses[0];
 
             if ($response->getError()) {
-                throw new \Exception('Vision API Error: '.$response->getError()->getMessage());
+                throw new \RuntimeException('Vision API error.');
             }
 
-            // Check SafeSearch
-            $safeSearch = $response->getSafeSearchAnnotation();
-            if ($safeSearch) {
-                $this->checkSafeSearch($safeSearch);
-            }
+            $this->checkSafeSearch($response->getSafeSearchAnnotation());
 
             // Extract localized objects
             $localizedObjects = $response->getLocalizedObjectAnnotations();
@@ -178,14 +168,11 @@ class ImageAnalysisService
     /**
      * Check SafeSearch results
      */
-    protected function checkSafeSearch(SafeSearchAnnotation $safeSearch): void
+    protected function checkSafeSearch(?SafeSearchAnnotation $safeSearch): void
     {
-        $forbidden = [Likelihood::LIKELY, Likelihood::VERY_LIKELY];
-
-        $adult = $safeSearch->getAdult();
-        $violence = $safeSearch->getViolence();
-
-        if (in_array($adult, $forbidden) || in_array($violence, $forbidden)) {
+        $allowed = [Likelihood::VERY_UNLIKELY, Likelihood::UNLIKELY, Likelihood::POSSIBLE];
+        if (! in_array($safeSearch?->getAdult(), $allowed, true)
+            || ! in_array($safeSearch?->getViolence(), $allowed, true)) {
             throw new \Exception('画像の安全性を確認できませんでした。別の写真を撮ってください。');
         }
     }
@@ -322,8 +309,7 @@ class ImageAnalysisService
         $prompt ??= $this->buildPrompt();
 
         try {
-            // Retry with exponential backoff (100ms, 200ms, 400ms)
-            $response = Http::retry(3, 100)->timeout(30)
+            $response = Http::withoutRedirecting()->retry(3, 100)->timeout(30)
                 ->withHeader('x-goog-api-key', $this->geminiApiKey)
                 ->post(
                     "https://generativelanguage.googleapis.com/v1beta/models/{$geminiModel}:generateContent",
@@ -376,6 +362,9 @@ class ImageAnalysisService
             }
 
             $data = $response->json();
+            if (! is_array($data)) {
+                throw new \UnexpectedValueException('Gemini response is invalid.');
+            }
             $candidate = $data['candidates'][0] ?? null;
 
             if ($this->isGeminiSafetyBlocked($data, $candidate)) {
@@ -389,12 +378,13 @@ class ImageAnalysisService
                 Log::warning('Gemini response missing candidate', [
                     'candidate_count' => $candidateCount,
                     'has_prompt_feedback' => is_array($promptFeedback),
-                    'prompt_block_reason' => is_array($promptFeedback) && is_string($promptFeedback['blockReason'] ?? null)
-                        ? $promptFeedback['blockReason']
-                        : null,
                 ]);
 
                 throw new \Exception('Gemini response missing candidate');
+            }
+
+            if (($candidate['finishReason'] ?? null) !== 'STOP' || isset($data['promptFeedback']['blockReason'])) {
+                throw new \UnexpectedValueException('Gemini response incomplete.');
             }
 
             $text = $candidate['content']['parts'][0]['text'] ?? null;
@@ -414,7 +404,7 @@ class ImageAnalysisService
 
             $json = json_decode($text, true);
 
-            if (! $json) {
+            if (! is_array($json) || array_is_list($json)) {
                 Log::error('Gemini JSON parse error', ['text_length' => strlen($text)]);
                 throw new \Exception('Gemini response parse error');
             }
@@ -534,24 +524,25 @@ EOT;
      */
     protected function isGeminiSafetyBlocked(array $data, mixed $candidate): bool
     {
-        if (is_array($candidate) && ($candidate['finishReason'] ?? null) === 'SAFETY') {
+        $blockedReasons = [
+            'SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY', 'IMAGE_PROHIBITED_CONTENT',
+        ];
+        $feedback = $data['promptFeedback'] ?? [];
+        if (! is_array($feedback)
+            || in_array($feedback['blockReason'] ?? null, $blockedReasons, true)
+            || in_array($candidate['finishReason'] ?? null, $blockedReasons, true)) {
             return true;
         }
 
-        $promptFeedback = $data['promptFeedback'] ?? null;
-        $blockReason = is_array($promptFeedback) ? ($promptFeedback['blockReason'] ?? null) : null;
-        if (is_string($blockReason) && str_contains(strtoupper($blockReason), 'SAFETY')) {
-            return true;
-        }
-
-        $safetyRatings = is_array($candidate) ? ($candidate['safetyRatings'] ?? []) : [];
-        if (! is_array($safetyRatings)) {
-            return false;
-        }
-
-        foreach ($safetyRatings as $rating) {
-            if (is_array($rating) && ($rating['blocked'] ?? false) === true) {
+        foreach ([$feedback, $candidate] as $source) {
+            $ratings = $source['safetyRatings'] ?? [];
+            if (! is_array($ratings) || ! array_is_list($ratings)) {
                 return true;
+            }
+            foreach ($ratings as $rating) {
+                if (! is_array($rating) || ($rating['blocked'] ?? false) !== false) {
+                    return true;
+                }
             }
         }
 

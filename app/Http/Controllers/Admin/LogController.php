@@ -5,30 +5,33 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class LogController extends Controller
 {
-    /**
-     * Sensitive patterns to mask in logs.
-     */
-    protected array $sensitivePatterns = [
-        // API keys
-        '/(["\']?(?:api[_-]?key|token|secret|password|authorization)["\']?\s*[:=]\s*)["\']?[^"\'\s,}\]]+["\']?/i' => '$1[MASKED]',
-        // Email addresses
-        '/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/i' => '[EMAIL]',
-        // Bearer tokens
-        '/Bearer\s+[A-Za-z0-9\-_\.]+/i' => 'Bearer [MASKED]',
-    ];
+    private const LEVELS = ['all', 'emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug'];
+
+    // Hide the entire entry when historical logs contain credentials or private content.
+    private const PRIVATE_FIELDS = <<<'REGEX'
+        /(?:api[_-]?key|token|secret|password|authorization|cookie|private_key|key|[?&]code
+          |\b(?:name|title|summary|text|prompt|ai_json|original|thumb|original_path|thumb_path|latitude|longitude|inline_data))
+          ["']?\s*[:=]|\bBearer\s+|BEGIN\sPRIVATE\sKEY/ix
+        REGEX;
 
     /**
      * Display the log viewer.
      */
     public function index(Request $request)
     {
-        $level = $request->get('level', 'all');
-        $date = $request->get('date', now()->format('Y-m-d'));
-        $page = max(1, (int) $request->get('page', 1));
+        $filters = $request->validate([
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'level' => ['string', Rule::in(self::LEVELS)],
+            'page' => ['integer', 'min:1', 'max:2147483647'],
+        ]);
+        $level = $filters['level'] ?? 'all';
+        $date = $filters['date'] ?? now()->format('Y-m-d');
+        $page = (int) ($filters['page'] ?? 1);
         $perPage = 50;
 
         $logs = $this->parseLogs($date, $level, $page, $perPage);
@@ -44,7 +47,7 @@ class LogController extends Controller
                 'level' => $level,
                 'date' => $date,
             ],
-            'levels' => ['all', 'emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug'],
+            'levels' => self::LEVELS,
         ]);
     }
 
@@ -125,10 +128,10 @@ class LogController extends Controller
      */
     protected function maskSensitiveData(string $content): string
     {
-        foreach ($this->sensitivePatterns as $pattern => $replacement) {
-            $content = preg_replace($pattern, $replacement, $content);
+        if (preg_match(self::PRIVATE_FIELDS, $content) !== 0) {
+            return '[MASKED]';
         }
 
-        return $content;
+        return preg_replace('/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i', '[EMAIL]', $content) ?? '[MASKED]';
     }
 }

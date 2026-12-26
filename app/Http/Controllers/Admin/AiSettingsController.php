@@ -30,10 +30,8 @@ class AiSettingsController extends Controller
 
         try {
             $allowedModels = $this->modelRegistry->allowedModels();
-        } catch (InvalidArgumentException $e) {
-            Log::warning('AI model settings are not ready for admin page.', [
-                'error' => $e->getMessage(),
-            ]);
+        } catch (InvalidArgumentException) {
+            Log::warning('AI model settings are not ready for admin page.');
 
             $allowedModels = [];
             $settingsError = 'Geminiモデル設定が未設定または不正です。許可モデルを登録して保存してください。';
@@ -42,10 +40,8 @@ class AiSettingsController extends Controller
         if ($settingsError === null) {
             try {
                 $currentModel = $this->modelRegistry->currentModel();
-            } catch (InvalidArgumentException $e) {
-                Log::warning('Configured AI model is not usable for admin page.', [
-                    'error' => $e->getMessage(),
-                ]);
+            } catch (InvalidArgumentException) {
+                Log::warning('Configured AI model is not usable for admin page.');
 
                 $settingsError = 'Geminiモデル設定が未設定または不正です。許可モデルを登録して保存してください。';
             }
@@ -79,7 +75,6 @@ class AiSettingsController extends Controller
             ]);
         }
 
-        $previousModel = $this->modelRegistry->configuredModel();
         $newModel = $validated['model'];
 
         $this->modelRegistry->save($newModel, $allowedModels);
@@ -87,7 +82,6 @@ class AiSettingsController extends Controller
         Log::info('AI model changed', [
             'user_id' => auth()->id(),
             'user_email_hash' => $this->fingerprintService->fingerprint(auth()->user()?->email),
-            'previous_model' => $previousModel,
             'new_model' => $newModel,
             'allowed_models' => array_keys($allowedModels),
         ]);

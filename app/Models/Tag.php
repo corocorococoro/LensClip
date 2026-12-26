@@ -25,6 +25,18 @@ class Tag extends Model
         return $this->belongsToMany(Observation::class, 'observation_tag');
     }
 
+    public static function deleteUnusedForUser(int $userId, array $tagIds): void
+    {
+        if ($tagIds === []) {
+            return;
+        }
+
+        static::forUser($userId)
+            ->whereKey($tagIds)
+            ->whereDoesntHave('observations')
+            ->delete();
+    }
+
     // Scopes
     public function scopeForUser($query, $userId)
     {

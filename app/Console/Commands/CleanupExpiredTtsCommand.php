@@ -34,7 +34,7 @@ class CleanupExpiredTtsCommand extends Command
 
             return Command::SUCCESS;
         } catch (\Exception $e) {
-            $this->error('Cleanup failed: '.$e->getMessage());
+            $this->error('Cleanup failed: '.$e::class);
 
             return Command::FAILURE;
         }

@@ -12,20 +12,29 @@ use App\Http\Requests\StoreObservationRequest;
 use App\Http\Requests\UpdateObservationCategoryRequest;
 use App\Http\Requests\UpdateObservationTagsRequest;
 use App\Http\Requests\UpdateObservationTitleRequest;
+use App\Http\Resources\ObservationResource;
 use App\Models\Observation;
 use App\Models\Tag;
+use App\Services\ObservationService;
+use App\Services\ObservationUploadService;
 use App\Support\CategoryCatalog;
 use App\Support\ObservationSummary;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
+use Inertia\Response;
+use Intervention\Image\Exceptions\DecoderException;
 
 class ObservationController extends Controller
 {
     protected $observationService;
 
     public function __construct(
-        \App\Services\ObservationService $observationService,
+        ObservationService $observationService,
         private RetryObservationAction $retryAction,
         private UpdateObservationTagsAction $updateTagsAction,
         private SelectObservationCandidateAction $selectCandidateAction,
@@ -273,19 +282,23 @@ class ObservationController extends Controller
     public function store(StoreObservationRequest $request)
     {
         $service = $request->filled('upload_id')
-            ? app(\App\Services\ObservationUploadService::class)
+            ? app(ObservationUploadService::class)
             : $this->observationService;
-        $observation = $service->createObservation(
-            $request->user(),
-            $request->file('image'),
-            $request->validated('latitude'),
-            $request->validated('longitude'),
-            ...($request->filled('upload_id') ? [$request->validated('upload_id')] : [])
-        );
+        try {
+            $observation = $service->createObservation(
+                $request->user(),
+                $request->file('image'),
+                $request->validated('latitude'),
+                $request->validated('longitude'),
+                ...($request->filled('upload_id') ? [$request->validated('upload_id')] : [])
+            );
+        } catch (DecoderException) {
+            throw ValidationException::withMessages(['image' => '画像を読み取れませんでした。別の画像を選択してください。']);
+        }
 
         // Return JSON for API calls, redirect for Inertia
         if ($request->wantsJson()) {
-            return response()->json(new \App\Http\Resources\ObservationResource($observation), 201);
+            return response()->json(new ObservationResource($observation), 201);
         }
 
         return $this->redirectToObservation($observation);
@@ -295,7 +308,7 @@ class ObservationController extends Controller
     {
         $request->validate(['upload_owner_id' => ['required', 'integer']]);
         abort_unless((string) $request->input('upload_owner_id') === (string) $request->user()->id, 403);
-        $receipt = \Illuminate\Support\Facades\DB::table('observation_uploads')
+        $receipt = DB::table('observation_uploads')
             ->where('user_id', $request->user()->id)->where('upload_id', strtolower($uploadId))->first();
         abort_unless($receipt, 404);
         abort_unless($receipt->observation_id, 410);
@@ -341,12 +354,12 @@ class ObservationController extends Controller
     private function imageResponse(string $path, string $disk)
     {
 
-        if (! \Illuminate\Support\Facades\Storage::disk($disk)->exists($path)) {
+        if (! Storage::disk($disk)->exists($path)) {
             abort(404);
         }
 
         return response(
-            \Illuminate\Support\Facades\Storage::disk($disk)->get($path),
+            Storage::disk($disk)->get($path),
             200,
             ['Content-Type' => 'image/webp', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']
         );
@@ -391,7 +404,7 @@ class ObservationController extends Controller
     /**
      * Show progress for the document-owned upload queue.
      */
-    public function uploadPending(): \Inertia\Response
+    public function uploadPending(): Response
     {
         return Inertia::render('Observations/UploadPending');
     }
@@ -412,7 +425,7 @@ class ObservationController extends Controller
 
         // Return JSON for API / SSE clients
         if (request()->wantsJson()) {
-            return response()->json(new \App\Http\Resources\ObservationResource($observation));
+            return response()->json(new ObservationResource($observation));
         }
 
         return Inertia::render('Observations/Show', [
@@ -494,7 +507,7 @@ class ObservationController extends Controller
         return $this->redirectToObservation($observation);
     }
 
-    private function redirectToObservation(Observation $observation): \Illuminate\Http\RedirectResponse
+    private function redirectToObservation(Observation $observation): RedirectResponse
     {
         $returnTo = request()->input('return_to');
         $parameters = ['observation' => $observation];
@@ -631,7 +644,7 @@ class ObservationController extends Controller
         ]);
 
         if (request()->wantsJson()) {
-            return response()->json(new \App\Http\Resources\ObservationResource($observation->fresh()->load('tags')));
+            return response()->json(new ObservationResource($observation->fresh()->load('tags')));
         }
 
         return $this->redirectToObservation($observation);

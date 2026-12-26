@@ -23,7 +23,7 @@ class GeminiModelProbe
         }
 
         try {
-            $response = Http::timeout(10)
+            $response = Http::withoutRedirecting()->timeout(10)
                 ->withHeader('x-goog-api-key', $apiKey)
                 ->post(
                     "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent",
