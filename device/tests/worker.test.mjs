@@ -1,0 +1,235 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import api from '../worker/api.ts';
+import { cleanJpeg } from '../shared.ts';
+
+const jpeg = readFileSync(new URL('./photo.jpg', import.meta.url));
+const origin = 'https://lensclip.example';
+const env = {
+    AI_ENABLED: 'true',
+    AI_MODEL: 'chosen-test-model',
+    AI_ALLOWED_MODELS: 'chosen-test-model',
+    AI_API_KEY: 'fixture',
+    DAILY_LIMIT: '2',
+    REQUESTS: { limit: async () => ({ success: true }) },
+    BUDGET: { idFromName: (key) => key, get: () => ({ reserve: async () => true }) },
+};
+const result = {
+    box_2d: [200, 20, 900, 950],
+    name: 'テントウムシ',
+    category: 'insect',
+    english: 'ladybug',
+    description: '模様があります。',
+    facts: [],
+    questions: [],
+    tags: [],
+};
+function post(options = {}, body = jpeg, source = origin, headers = {}) {
+    return api.fetch(
+        new Request(origin + '/api/analyze', {
+            method: 'POST',
+            body,
+            headers: {
+                'Content-Length': String(body.length),
+                'Content-Type': 'image/jpeg',
+                'CF-Connecting-IP': '192.0.2.5',
+                Origin: source,
+                'X-LensClip-Consent': '2',
+                ...headers,
+            },
+        }),
+        { ...env, ...options },
+    );
+}
+
+test('normalization removes metadata and rejects truncated or oversized images', () => {
+    assert.ok(jpeg.includes('Exif'));
+    const clean = Buffer.from(cleanJpeg(jpeg));
+    assert.equal(clean.includes('Exif'), false);
+    assert.throws(() => cleanJpeg(jpeg.subarray(0, -1)));
+    assert.throws(() => cleanJpeg(jpeg, 4));
+});
+
+test('unconfigured keys, model mismatch and cross-origin requests fail closed', async () => {
+    assert.equal((await post({ AI_API_KEY: '' })).status, 503);
+    assert.equal((await post({ AI_MODEL: 'unexpected' })).status, 503);
+    assert.equal((await post({}, jpeg, 'https://other.example')).status, 403);
+    assert.equal((await post({}, Buffer.from('not a JPEG'))).status, 422);
+});
+
+test('rate limits and global quota reject before providers', async () => {
+    assert.deepEqual(await (await post({ REQUESTS: { limit: async () => ({ success: false }) } })).json(), {
+        code: 'busy',
+    });
+    const budget = { ...env.BUDGET, get: () => ({ reserve: async (n) => n > 2 }) };
+    assert.deepEqual(await (await post({ BUDGET: budget })).json(), { code: 'limit' });
+});
+
+test('only current clients with a valid focus can start an analysis', async (t) => {
+    const mock = t.mock.method(globalThis, 'fetch', async () => {
+        throw Error('unexpected request');
+    });
+    const status = async (v) =>
+        (
+            await api.fetch(
+                new Request(origin + '/api/status', { headers: { 'X-LensClip-Consent': v } }),
+                env,
+            )
+        ).json();
+    assert.deepEqual(await status('1'), { enabled: false });
+    assert.deepEqual(await status('2'), { enabled: true });
+    assert.equal((await post({}, jpeg, origin, { 'X-LensClip-Consent': '1' })).status, 503);
+    for (const invalid of ['x,100', '1001,2', '-1,5', '2,3,4'])
+        assert.equal((await post({}, jpeg, origin, { 'X-LensClip-Focus': invalid })).status, 422);
+    assert.equal(mock.mock.callCount(), 0);
+});
+
+test('Gemini refusals never expose generated text or lead to another provider', async (t) => {
+    const replies = [
+        { promptFeedback: { blockReason: 'SAFETY' } },
+        { candidates: [{ finishReason: 'PROHIBITED_CONTENT' }] },
+        { candidates: [{ finishReason: 'STOP', safetyRatings: [{ blocked: true }] }] },
+    ];
+    const mock = t.mock.method(globalThis, 'fetch', async () => Response.json(replies.shift()));
+    for (let i = 0; i < 3; i++) assert.deepEqual(await (await post()).json(), { code: 'unsafe' });
+    assert.equal(mock.mock.callCount(), 3);
+});
+
+function reply(data) {
+    return Response.json({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(data) }] } }],
+    });
+}
+test('missing, empty, inverted and out-of-bounds boxes fail without disclosing the response', async (t) => {
+    let box;
+    t.mock.method(globalThis, 'fetch', async () => reply([{ ...result, box_2d: box }]));
+    for (box of [undefined, [1, 2], [0, 0, 0, 9], [70, 3, 1, 5], [-2, 0, 9, 9], [0, 0, 1001, 50]])
+        assert.deepEqual(await (await post()).json(), { code: 'unconfirmed', reason: 'output' });
+});
+test('one Gemini request with a single secret returns the subject and its position', async (t) => {
+    const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
+        assert.equal(options.headers['x-goog-api-key'], 'fixture');
+        assert.equal(options.redirect, 'manual');
+        assert.equal(
+            url,
+            'https://generativelanguage.googleapis.com/v1beta/models/chosen-test-model:generateContent',
+        );
+        const { contents, generationConfig } = JSON.parse(options.body);
+        const [prompt, image] = contents[0].parts;
+        const schema = generationConfig.responseSchema;
+        assert.equal(schema.type, 'ARRAY');
+        assert.equal(schema.maxItems, 1);
+        assert.deepEqual(schema.items.required.sort(), Object.keys(result).sort());
+        assert.equal(schema.items.properties.box_2d.minItems, 4);
+        assert.equal(schema.items.properties.box_2d.maxItems, 4);
+        assert.ok(schema.items.properties.category.enum.includes(result.category));
+        assert.ok(!options.body.includes(env.AI_API_KEY));
+        assert.match(prompt.text, /box_2d/);
+        assert.match(prompt.text, /123,450/);
+        assert.deepEqual(Buffer.from(image.inlineData.data, 'base64'), Buffer.from(cleanJpeg(jpeg)));
+        return reply([result]);
+    });
+    assert.deepEqual(await (await post({}, jpeg, origin, { 'X-LensClip-Focus': '123,450' })).json(), result);
+    assert.equal(mock.mock.callCount(), 1);
+});
+
+test('whole photos and selected regions both return a read-aloud entry without extra calls', async (t) => {
+    const entry = {
+        ...result,
+        description: 'てんとうむしのせなかに、まるいもようがあるね。',
+        facts: ['てんとうむしには、もようがないなかまもいるよ。'],
+        questions: ['このもよう、なにに見える？'],
+    };
+    const mock = t.mock.method(globalThis, 'fetch', async (_url, options) => {
+        const prompt = JSON.parse(options.body).contents[0].parts[0].text;
+        assert.match(prompt, /親が3〜6歳の子どもにそのまま読み聞かせ/);
+        assert.match(prompt, /description は50文字以内.*ひらがな/);
+        assert.match(prompt, /facts は親にも発見/);
+        assert.match(prompt, /questions は親がそのまま話しかけ/);
+        assert.match(prompt, /知識を試す問題、正解への誘導/);
+        assert.match(prompt, /危険.*近づくように促さず/);
+        return reply([entry]);
+    });
+    for (const headers of [{}, { 'X-LensClip-Focus': '123,450' }]) {
+        assert.deepEqual(await (await post({}, jpeg, origin, headers)).json(), entry);
+    }
+    assert.equal(mock.mock.callCount(), 2);
+});
+
+test('abstention, multiple subjects and unexpected fields are never saved as one subject', async (t) => {
+    const responses = [[], [result, result], [{ ...result, extra: 'private' }], result];
+    t.mock.method(globalThis, 'fetch', async () => reply(responses.shift()));
+    assert.deepEqual(await (await post()).json(), { code: 'unidentified' });
+    while (responses.length)
+        assert.deepEqual(await (await post()).json(), { code: 'unconfirmed', reason: 'output' });
+});
+
+test('joins split structured text without including private thought parts', async (t) => {
+    const parts = [{ thought: true, text: 'private' }, { text: '[' }, { text: JSON.stringify(result) + ']' }];
+    t.mock.method(globalThis, 'fetch', async () =>
+        Response.json({ candidates: [{ finishReason: 'STOP', content: { parts } }] }),
+    );
+    assert.deepEqual(await (await post()).json(), result);
+});
+
+test('provider errors are not reflected', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () => {
+        throw new Error('private detail');
+    });
+    assert.deepEqual(await (await post()).json(), { code: 'unconfirmed', reason: 'connection' });
+});
+
+test('returns fixed error categories without leaking any provider data or retrying', async (t) => {
+    const cases = [
+        [401, 'access', 'offline'],
+        [402, 'billing', 'offline'],
+        [403, 'access', 'offline'],
+        [404, 'model', 'offline'],
+        [400, 'request', 'offline'],
+        [400, 'access', 'offline', 'bad', 'API_KEY_INVALID'],
+        [400, 'region', 'offline', 'User location is not supported'],
+        [429, 'quota', 'limit'],
+        [429, 'capacity', 'limit', 'limit: 0, model: private'],
+        [503, 'overload', 'unconfirmed'],
+        [504, 'timeout', 'unconfirmed'],
+        [500, 'upstream', 'unconfirmed'],
+    ];
+    let response;
+    const mock = t.mock.method(globalThis, 'fetch', async () => response);
+    for (const [status, reason, code, message, detail] of cases) {
+        response = Response.json(
+            { error: { message: 'private ' + message, details: [{ reason: detail ?? 'private' }] } },
+            { status },
+        );
+        const res = await post();
+        assert.deepEqual(await res.json(), { code, reason });
+    }
+    assert.equal(mock.mock.callCount(), cases.length);
+});
+test('failure before a budget reservation cannot trigger Gemini', async (t) => {
+    const mock = t.mock.method(globalThis, 'fetch', async () => {
+        throw Error('unexpected call');
+    });
+    const budget = {
+        ...env.BUDGET,
+        get: () => ({
+            reserve: async () => {
+                throw Error('private');
+            },
+        }),
+    };
+    assert.deepEqual(await (await post({ BUDGET: budget })).json(), { code: 'offline', reason: 'budget' });
+    assert.equal(mock.mock.callCount(), 0);
+});
+
+test('does not follow redirects with an image or provider credentials', async (t) => {
+    const mock = t.mock.method(globalThis, 'fetch', async (url, options) => {
+        assert.equal(options.redirect, 'manual');
+        return Response.redirect('https://other.example/', 307);
+    });
+    const response = await post();
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { code: 'unconfirmed', reason: 'redirect' });
+    assert.equal(mock.mock.callCount(), 1);
+});

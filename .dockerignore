@@ -20,3 +20,9 @@ storage/pail
 storage/framework/cache/data/*
 storage/framework/sessions/*
 storage/framework/views/*
+
+.dev.vars*
+.wrangler
+device/dist
+test-results
+playwright-report

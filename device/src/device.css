@@ -1,0 +1,81 @@
+@tailwind components;
+@layer components {
+    .action {
+        @apply inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-primary-dark px-4 py-2 text-sm font-bold text-white hover:bg-brand-ink disabled:opacity-50;
+    }
+    .soft {
+        @apply inline-flex min-h-11 items-center justify-center rounded-xl bg-brand-primary-soft px-4 py-2 text-sm font-bold text-brand-primary-dark hover:bg-brand-sand-soft disabled:opacity-50;
+    }
+    .note {
+        @apply text-sm leading-relaxed text-brand-muted;
+    }
+    .panel {
+        @apply rounded-2xl border border-brand-line bg-white p-5 shadow-surface;
+    }
+    .setting-row {
+        @apply flex min-h-16 items-center gap-3 py-3 text-sm font-bold text-brand-primary-dark;
+    }
+}
+
+/* Keep focus and scrollIntoView targets clear of both bars, including the raised camera. */
+:root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --camera-space: calc(var(--safe-bottom) + 6.75rem);
+    --page-end: max(8rem, var(--camera-space));
+    scroll-padding-top: calc(var(--safe-top) + 4.5rem);
+    scroll-padding-bottom: var(--camera-space);
+}
+
+/* The fixed footer is positioned against the viewport, not the body. */
+@media screen {
+    body,
+    .device-footer {
+        max-width: 440px;
+        margin-inline: auto;
+    }
+    .device-layout {
+        padding-bottom: var(--page-end);
+    }
+}
+
+.device-start {
+    padding: calc(var(--safe-top) + 1rem) 1rem calc(var(--safe-bottom) + 1rem);
+}
+
+/* A stack's space-y utility must not override the dialog's automatic margins. */
+dialog.device-dialog[open] {
+    position: fixed;
+    inset: var(--safe-top) 0 var(--safe-bottom);
+    margin: auto !important;
+    width: calc(100% - 2rem);
+    max-height: calc(100vh - var(--safe-top) - var(--safe-bottom) - 2rem);
+    max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 2rem);
+    display: flex;
+    flex-direction: column;
+    overscroll-behavior: contain;
+}
+body:has(dialog[open]) {
+    overflow: hidden;
+}
+
+.device-map {
+    height: 55vh;
+    max-height: calc(100dvh - var(--safe-top) - var(--page-end) - 6rem);
+}
+
+@keyframes recognition-pulse {
+    0%, 100% { opacity: 0; }
+    25%, 55% { opacity: 1; }
+}
+
+.recognition-pulse {
+    animation: recognition-pulse 800ms ease-in-out 2 forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    /* Keep the outline steady before the global reduced-motion rule ends the animation. */
+    .recognition-pulse {
+        animation-delay: 1.6s;
+    }
+}

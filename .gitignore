@@ -31,3 +31,8 @@ service-account.json
 
 /test-results
 /playwright-report
+
+/device/dist/
+/.wrangler/
+.dev.vars
+.dev.vars.*

@@ -1,6 +1,7 @@
 import type { LibraryViewMode } from '@/types/models';
 
 interface ViewModeSwitcherProps {
+    dateLabel?: string;
     currentMode: LibraryViewMode;
     onModeChange: (mode: LibraryViewMode) => void;
 }
@@ -11,7 +12,7 @@ const VIEW_MODES = [
     { id: 'map' as const, label: '地図', path: 'm3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15' },
 ];
 
-export default function ViewModeSwitcher({ currentMode, onModeChange }: ViewModeSwitcherProps) {
+export default function ViewModeSwitcher({ currentMode, onModeChange, dateLabel }: ViewModeSwitcherProps) {
     return (
         <div className="grid w-full grid-cols-3 rounded-xl bg-brand-sand-soft p-1" role="group" aria-label="表示モード">
             {VIEW_MODES.map((mode) => {
@@ -25,7 +26,7 @@ export default function ViewModeSwitcher({ currentMode, onModeChange }: ViewMode
                         className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-bold transition ${selected ? 'bg-white text-brand-primary-dark shadow-sm' : 'text-brand-muted hover:text-brand-ink'}`}
                     >
                         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={mode.path} /></svg>
-                        {mode.label}
+                        {mode.id === 'date' && dateLabel ? dateLabel : mode.label}
                     </button>
                 );
             })}
