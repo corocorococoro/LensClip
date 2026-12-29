@@ -19,6 +19,8 @@
 
 ## 文書一覧
 
+端末保存版の起動・運用・移行は [device.md](device.md) を参照する。以下の Laravel と Railway の手順は従来版用。
+
 | 文書 | 責務 | 更新する条件 |
 |---|---|---|
 | [product-principles.md](product-principles.md) | 誰のどんな課題を解くか、体験上の原則 | 対象利用者、提供価値、体験原則が変わる |

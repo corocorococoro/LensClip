@@ -1,5 +1,5 @@
 import type { CategoryDefinition, QuizQuestion } from '@/types/models';
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 
 const SpeakerIcon = ({ className }: { className?: string }) => (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className={className}>
@@ -23,13 +23,21 @@ interface Props {
     playTts: (text: string) => void;
     ttsLoading: boolean;
     ttsError: boolean;
+    answerRef?: Ref<HTMLDivElement>;
+    answerLabel?: string;
+    rememberedLabel?: string;
 }
 
 /**
  * めくり式クイズカード。答えを表示しても、出題時と同じ大きさで写真を見せる。
  * 正誤判定はせず、「おぼえてた！」は演出のみ(保存しない)。
  */
-export default function QuizFlipCard({ question, flipped, onFlip, category, playTts, ttsLoading, ttsError }: Props) {
+export default function QuizFlipCard({
+    question, flipped, onFlip, category, playTts, ttsLoading, ttsError,
+    answerRef,
+    answerLabel = 'タップして答えを見る',
+    rememberedLabel = 'おぼえてたね！',
+}: Props) {
     const [remembered, setRemembered] = useState(false);
     const englishDisplay = question.english_name
         ?.split(/[\s-]+/)
@@ -47,7 +55,7 @@ export default function QuizFlipCard({ question, flipped, onFlip, category, play
                 {question.image_url ? (
                     <img
                         src={question.image_url}
-                        alt="これ、なんだっけ？"
+                        alt=""
                         className="aspect-square w-full object-cover"
                         loading="eager"
                     />
@@ -58,7 +66,7 @@ export default function QuizFlipCard({ question, flipped, onFlip, category, play
                 )}
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent px-5 pb-5 pt-14 text-center">
                     <span className="text-2xl font-bold text-white drop-shadow-sm">これ、なんだっけ？</span>
-                    <span className="mt-1 block text-sm font-semibold text-white/85">タップして答えを見る</span>
+                    <span className="mt-1 block text-sm font-semibold text-white/85">{answerLabel}</span>
                 </div>
             </button>
         );
@@ -76,7 +84,7 @@ export default function QuizFlipCard({ question, flipped, onFlip, category, play
                     📷
                 </div>
             )}
-            <div className="flex flex-col items-center px-5 py-5 text-center sm:px-6 sm:py-6">
+            <div ref={answerRef} className="flex flex-col items-center px-5 py-5 text-center sm:px-6 sm:py-6">
                 {category && (
                     <span
                         className="mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-xs font-bold shadow-sm ring-1 ring-brand-line"
@@ -88,7 +96,7 @@ export default function QuizFlipCard({ question, flipped, onFlip, category, play
                 )}
                 <p className="text-2xl font-bold tracking-tight text-brand-ink sm:text-3xl">{question.title}</p>
                 {englishDisplay && (
-                    <span className="mt-1 inline-flex items-center gap-1.5">
+                    <span className="mt-1 inline-flex max-w-full items-center gap-1.5">
                         <span className="text-sm font-medium text-slate-500">{englishDisplay}</span>
                         <button
                             type="button"
@@ -96,7 +104,7 @@ export default function QuizFlipCard({ question, flipped, onFlip, category, play
                             disabled={ttsLoading}
                             aria-label={`${question.english_name}を読み上げる`}
                             title="発音を聞く"
-                            className={`min-h-9 min-w-9 rounded-full p-1.5 transition-colors duration-200 ${ttsLoading
+                            className={`min-h-9 min-w-9 shrink-0 rounded-full p-1.5 transition-colors duration-200 ${ttsLoading
                                 ? 'cursor-wait text-gray-400'
                                 : ttsError
                                     ? 'text-red-400 hover:bg-red-50 hover:text-red-500 active:scale-95'
@@ -114,7 +122,7 @@ export default function QuizFlipCard({ question, flipped, onFlip, category, play
                     {remembered ? (
                         <span className="inline-flex animate-bounce items-center gap-1.5 rounded-full bg-brand-primary-soft px-5 py-2 text-sm font-bold text-brand-primary-dark">
                             <span aria-hidden="true">🌟</span>
-                            おぼえてたね！
+                            {rememberedLabel}
                         </span>
                     ) : (
                         <button
