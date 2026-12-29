@@ -716,8 +716,8 @@ test('mobile discovery grid and detail preserve photo, badge and name positions'
     expect((await box(cards.first().getByText(answer.name))).y).toBeGreaterThan(first.y + first.height);
     await page.screenshot({ path: info.outputPath('library-mobile.png'), scale: 'css' });
     await cards.first().click();
-    const image = await box(page.locator('main img'));
     const heading = await box(page.getByRole('heading', { name: answer.name }));
+    const image = await box(page.getByAltText(answer.name, { exact: true }));
     const badge = await box(page.getByRole('button', { name: 'しょくぶつ' }));
     expect(badge.x).toBeLessThan(image.x + 20);
     expect(badge.y).toBeLessThan(image.y + 20);
