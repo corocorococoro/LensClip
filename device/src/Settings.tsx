@@ -209,13 +209,14 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                     </div>
                     {ai && (
                         <div className="space-y-2">
-                            <h2 className="lens-section-title">写真の送信</h2>
+                            <h2 className="lens-section-title">Geminiに送るもの</h2>
                             <p>
                                 初回の同意後、新しく追加した写真を縮小し、Cloudflare経由でGoogleのGeminiに送ります。写真に記録された撮影場所やファイル名は送りません。
                             </p>
                             <p>
                                 圏外で追加した写真は、次にオンラインでアプリを開いたときに送ります。送信前なら写真の画面で取り消せます。
                             </p>
+                            <p>英語の発音を聞くときは、音声が保存されていない英語名だけをGeminiに送ります。</p>
                         </div>
                     )}
                 </section>

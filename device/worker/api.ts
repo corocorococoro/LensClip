@@ -1,6 +1,7 @@
 import type { DailyBudget } from './index';
-import { cleanJpeg, MAX_JPEG, consentVersion } from '../shared.ts';
+import { cleanJpeg, MAX_JPEG, consentVersion, speechName } from '../shared.ts';
 import { AnalysisFailure, identify, type Keys } from './provider.ts';
+import { pronounce, speechModel } from './speech.ts';
 
 export interface Env extends Keys {
     AI_ENABLED?: string;
@@ -10,14 +11,14 @@ export interface Env extends Keys {
     BUDGET: DurableObjectNamespace<DailyBudget>;
 }
 
-function enabled(env: Env) {
+function enabled(env: Env, speech = false) {
+    const allowed = env.AI_ALLOWED_MODELS?.split(',').map((m) => m.trim());
     return Boolean(
         env.AI_ENABLED === 'true' &&
         env.AI_API_KEY?.trim() &&
         /^[a-zA-Z0-9._-]{1,100}$/.test(env.AI_MODEL ?? '') &&
-        env.AI_ALLOWED_MODELS?.split(',')
-            .map((m) => m.trim())
-            .includes(env.AI_MODEL) &&
+        allowed?.includes(env.AI_MODEL) &&
+        (!speech || allowed.includes(speechModel)) &&
         /^[1-9]\d{0,5}$/.test(env.DAILY_LIMIT ?? '') &&
         env.REQUESTS &&
         env.BUDGET,
@@ -40,39 +41,46 @@ export default {
         const compatible = req.headers.get('X-LensClip-Consent') === String(consentVersion);
         if (url.pathname === '/api/status' && req.method === 'GET')
             return json({ enabled: compatible && enabled(env) });
-        if (url.pathname !== '/api/analyze') return json({ code: 'not_found' }, 404);
+        const speech = url.pathname === '/api/speech';
+        if (!speech && url.pathname !== '/api/analyze') return json({ code: 'not_found' }, 404);
         if (req.method !== 'POST') return json({ code: 'method' }, 405);
         if (req.headers.get('Origin') !== url.origin) return json({ code: 'origin' }, 403);
-        if (!enabled(env) || !compatible) return json({ code: 'offline' }, 503);
+        if (!enabled(env, speech) || !compatible) return json({ code: 'offline' }, 503);
+        if (speech && req.headers.get('X-LensClip-Speech') !== '1') return json({ code: 'consent' }, 403);
         const focus = req.headers.get('X-LensClip-Focus');
         if (focus !== null && !/^(?:[0-9]{1,3}|1000),(?:[0-9]{1,3}|1000)$/.test(focus))
             return json({ code: 'image' }, 422);
         const length = Number(req.headers.get('Content-Length'));
         if (
-            req.headers.get('Content-Type') !== 'image/jpeg' ||
-            !length ||
-            length > MAX_JPEG ||
+            req.headers.get('Content-Type') !== (speech ? 'text/plain' : 'image/jpeg') ||
+            !Number.isInteger(length) ||
+            length <= 0 ||
+            length > (speech ? 400 : MAX_JPEG) ||
             req.headers.has('Content-Encoding')
         )
-            return json({ code: 'image' }, 422);
+            return json({ code: speech ? 'speech' : 'image' }, 422);
         let stage = 'rate';
         try {
             const ip = req.headers.get('CF-Connecting-IP');
             if (!ip) return json({ code: 'origin' }, 403);
             if (!(await env.REQUESTS.limit({ key: ip })).success) return json({ code: 'busy' }, 429);
-            let image;
+            let input: string | Uint8Array;
             try {
                 const bytes = new Uint8Array(await req.arrayBuffer());
-                if (bytes.length !== length) return json({ code: 'image' }, 422);
-                image = cleanJpeg(bytes, 1024);
+                if (bytes.length !== length) throw new Error();
+                if (speech) {
+                    input = speechName(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+                    if (!input || focus !== null) return json({ code: 'speech' }, 422);
+                } else input = cleanJpeg(bytes, 1024);
             } catch {
-                return json({ code: 'image' }, 422);
+                return json({ code: speech ? 'speech' : 'image' }, 422);
             }
             stage = 'budget';
             const budget = env.BUDGET.get(env.BUDGET.idFromName('global'));
             if (!(await budget.reserve(Number(env.DAILY_LIMIT)))) return json({ code: 'limit' }, 429);
             stage = 'connection';
-            const result = await identify(image, env, AbortSignal.timeout(45_000), focus);
+            if (typeof input === 'string') return await pronounce(input, env.AI_API_KEY);
+            const result = await identify(input, env, AbortSignal.timeout(45_000), focus);
             return typeof result === 'string' ? json({ code: result }, 422) : json(result);
         } catch (e) {
             const reason = e instanceof AnalysisFailure ? e.reason : stage;

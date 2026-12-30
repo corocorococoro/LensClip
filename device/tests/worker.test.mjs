@@ -9,7 +9,7 @@ const origin = 'https://lensclip.example';
 const env = {
     AI_ENABLED: 'true',
     AI_MODEL: 'chosen-test-model',
-    AI_ALLOWED_MODELS: 'chosen-test-model',
+    AI_ALLOWED_MODELS: 'chosen-test-model, gemini-3.8-flash-tts',
     AI_API_KEY: 'fixture',
     DAILY_LIMIT: '2',
     REQUESTS: { limit: async () => ({ success: true }) },
@@ -232,4 +232,116 @@ test('does not follow redirects with an image or provider credentials', async (t
     assert.equal(response.status, 502);
     assert.deepEqual(await response.json(), { code: 'unconfirmed', reason: 'redirect' });
     assert.equal(mock.mock.callCount(), 1);
+});
+
+function speech(name = 'Wall clock', overrides = {}, headers = {}) {
+    return api.fetch(
+        new Request(origin + '/api/speech', {
+            method: 'POST',
+            body: name,
+            headers: {
+                'Content-Length': String(Buffer.byteLength(name)),
+                'Content-Type': 'text/plain',
+                'CF-Connecting-IP': '192.0.2.5',
+                Origin: origin,
+                'X-LensClip-Consent': '2',
+                'X-LensClip-Speech': '1',
+                ...headers,
+            },
+        }),
+        { ...env, ...overrides },
+    );
+}
+
+test('speech uses the same key and global budget as photos, and only sends the English name', async (t) => {
+    const wav = Buffer.alloc(180);
+    wav.write('RIFF');
+    wav.write('WAVE', 8);
+    const calls = [];
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () =>
+        Response.json({
+            status: 'completed',
+            steps: [
+                {
+                    type: 'model_output',
+                    content: [{ type: 'audio', mime_type: 'audio/wav', data: wav.toString('base64') }],
+                },
+            ],
+        }),
+    );
+    const res = await speech('  Wall  clock ', {
+        BUDGET: {
+            idFromName: (key) => key,
+            get: (id) => ({
+                reserve: async (n) => {
+                    calls.push([id, n]);
+                    return true;
+                },
+            }),
+        },
+    });
+    assert.deepEqual(calls, [['global', 2]]);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('Content-Type'), 'audio/wav');
+    assert.match(res.headers.get('Cache-Control'), /no-store/);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), wav);
+    assert.equal(fetchMock.mock.callCount(), 1);
+    const [url, init] = fetchMock.mock.calls[0].arguments;
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
+    assert.equal(init.redirect, 'manual');
+    assert.equal(init.headers['x-goog-api-key'], env.AI_API_KEY);
+    const data = JSON.parse(init.body);
+    assert.equal(data.store, false);
+    assert.equal(data.model, 'gemini-3.8-flash-tts');
+    assert.equal(data.input[0].content[0].text, 'Wall clock');
+    assert.ok(!init.body.includes(env.AI_API_KEY));
+});
+
+test('invalid speech requests, missing consent, rate limits and exhausted photo budget never call Gemini', async (t) => {
+    const mock = t.mock.method(globalThis, 'fetch', async () => {
+        throw Error('unexpected');
+    });
+    for (const name of [
+        ' ',
+        'A'.repeat(101),
+        'one\ntwo',
+        '<sigh>',
+        '123',
+        'https://example.com',
+        'name@mail.example',
+    ])
+        assert.equal((await speech(name)).status, 422);
+    assert.equal((await speech('Cat', {}, { 'X-LensClip-Speech': '' })).status, 403);
+    assert.equal((await speech('Cat', {}, { Origin: 'https://other.example' })).status, 403);
+    assert.equal((await speech('Cat', { AI_API_KEY: '' })).status, 503);
+    assert.equal((await speech('Cat', { AI_ALLOWED_MODELS: env.AI_MODEL })).status, 503);
+    assert.equal(
+        (await speech('Cat', { REQUESTS: { limit: async () => ({ success: false }) } })).status,
+        429,
+    );
+    assert.equal(
+        (await speech('Cat', { BUDGET: { ...env.BUDGET, get: () => ({ reserve: async () => false }) } }))
+            .status,
+        429,
+    );
+    assert.equal(mock.mock.callCount(), 0);
+});
+
+test('failed or malformed speech never leaks provider content and never retries', async (t) => {
+    const replies = [
+        new Response('private', { status: 403 }),
+        new Response('private', { status: 307, headers: { Location: 'https://example.com' } }),
+        Response.json({ status: 'failed', error: 'private' }),
+        Response.json({
+            status: 'completed',
+            steps: [{ type: 'model_output', content: [{ type: 'audio', data: btoa('private') }] }],
+        }),
+    ];
+    const mock = t.mock.method(globalThis, 'fetch', async () => replies.shift());
+    for (const status of [503, 502, 502, 502]) {
+        const res = await speech();
+        assert.equal(res.status, status);
+        assert.doesNotMatch(await res.text(), /private|example.com|fixture/);
+    }
+    assert.equal(mock.mock.callCount(), 4);
 });

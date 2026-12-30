@@ -1053,7 +1053,7 @@ test.describe('installed app layout', () => {
         await chooseRegion(page);
         await page.getByLabel('写真の中で調べたいものを選ぶ').tap();
         await visible(page.getByText('この範囲を調べる'));
-        await page.getByText('やめる', { exact: true }).tap();
+        await page.getByRole('button', { name: 'やめる', exact: true }).tap();
         await page.evaluate(() => (location.hash = '#/quiz'));
         await page.getByText('タップして答えを見る').tap();
         await visible(page.getByText(answer.name, { exact: true }));
@@ -1109,4 +1109,86 @@ test('wider windows center the phone layout without changing the grid or quiz', 
     const font = await title.evaluate((el) => getComputedStyle(el).fontSize);
     await page.setViewportSize({ width: 440, height: 900 });
     await expect(title).toHaveCSS('font-size', font);
+});
+
+test('Gemini pronunciation sends only on agreement and replays offline in quiz and after reload', async ({
+    page,
+}) => {
+    await page.addInitScript(() => {
+        const original = window.fetch.bind(window);
+        const state = ((window as any).audioCheck = { requests: [] as string[], plays: 0 });
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+            state.plays++;
+            return start.apply(this, args);
+        };
+        window.fetch = async (input, init) => {
+            if (input !== '/api/speech') return original(input, init);
+            state.requests.push(String(init?.body));
+            if (new Headers(init?.headers).get('X-LensClip-Speech') !== '1')
+                return new Response(null, { status: 403 });
+            if (state.requests.length === 1) return new Response(null, { status: 429 });
+            // A short silent WAV exercises native decoding without using a device voice or external AI.
+            const bytes = new Uint8Array(4844);
+            const view = new DataView(bytes.buffer);
+            bytes.set(new TextEncoder().encode('RIFF    WAVEfmt '));
+            bytes.set(new TextEncoder().encode('data'), 36);
+            for (const [offset, value] of [
+                [4, 4836],
+                [16, 16],
+                [24, 24000],
+                [28, 48000],
+                [40, 4800],
+            ])
+                view.setUint32(offset, value, true);
+            for (const [offset, value] of [
+                [20, 1],
+                [22, 1],
+                [32, 2],
+                [34, 16],
+            ])
+                view.setUint16(offset, value, true);
+            return new Response(bytes, { headers: { 'Content-Type': 'audio/wav' } });
+        };
+    });
+    await enable(page, async () => ({ status: 200, data: answer }));
+    await upload(page, true);
+    const play = page.getByRole('button', { name: 'sunflowerを読み上げる' });
+    const state = () => page.evaluate(() => (window as any).audioCheck);
+    await play.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('英語名だけ');
+    await dialog.getByText('やめる').click();
+    expect(await state()).toEqual({ requests: [], plays: 0 });
+    await play.click();
+    await dialog.getByText('同意して再生').click();
+    await expect(page.getByText(/今は音声を作れません/)).toBeVisible();
+    await play.click();
+    await expect.poll(state).toEqual({ requests: ['sunflower', 'sunflower'], plays: 1 });
+    await page.context().setOffline(true);
+    await page.evaluate(() => (location.hash = '#/quiz'));
+    await page.getByText('タップして答えを見る').click();
+    await play.click();
+    await expect.poll(state).toEqual({ requests: ['sunflower', 'sunflower'], plays: 2 });
+    await page.context().setOffline(false);
+    await page.reload();
+    await page.getByText('タップして答えを見る').click();
+    await play.click();
+    await expect.poll(state).toEqual({ requests: [], plays: 1 });
+    await settings(page);
+    await page.getByText('この図鑑を削除').click();
+    await page.getByRole('button', { name: '削除する' }).click();
+    await expect(page.getByText('このブラウザの図鑑と設定を削除しました。')).toBeVisible();
+    const count = await page.evaluate(() => new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('LensClip');
+        open.onerror = reject;
+        open.onsuccess = () => {
+            const db = open.result;
+            const query = db.transaction('voices').objectStore('voices').count();
+            query.onsuccess = () => resolve(query.result);
+            query.onerror = reject;
+            db.close();
+        };
+    }));
+    expect(count).toBe(0);
 });

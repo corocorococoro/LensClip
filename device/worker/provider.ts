@@ -77,7 +77,7 @@ export class AnalysisFailure extends Error {
     }
 }
 
-async function failure(response: Response): Promise<AnalysisFailure> {
+export async function failure(response: Response): Promise<AnalysisFailure> {
     if (response.status === 402) return new AnalysisFailure('billing');
     if (response.status === 401 || response.status === 403) return new AnalysisFailure('access');
     if (response.status === 404) return new AnalysisFailure('model');
