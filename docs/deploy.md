@@ -1,4 +1,6 @@
-# Railway 運用
+# 旧 Laravel 版の Railway 運用（公開終了）
+
+以下は旧環境の記録。現行版は [Cloudflare への公開手順](device.md) を参照する。構成の変更点は [移行レポート](laravel-to-cloudflare.md) にまとめた。
 
 この文書は Railway でデプロイ・障害切り分けを行うための運用手順だけを扱う。イメージの内容は `Dockerfile` と `.dockerignore`、起動処理は `railway/start.sh`、環境変数は `.env.example` と `config/` を一次ソースとする。
 

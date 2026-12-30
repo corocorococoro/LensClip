@@ -19,6 +19,16 @@ export const subjectBox = z
     .refine(([top, left, bottom, right]) => top < bottom && left < right);
 export type Box = z.infer<typeof subjectBox>;
 export const consentVersion = 2;
+
+// English names, including common hyphens, apostrophes and parenthetical variants.
+export function speechName(input: string) {
+    const name = input.normalize('NFC').trim().replace(/ +/g, ' ');
+    return name.length <= 100 &&
+        /\p{Script=Latin}/u.test(name) &&
+        /^[\p{Script=Latin}0-9 .,'’()&-]+$/u.test(name)
+        ? name
+        : '';
+}
 export const analysis = z
     .object({
         // Older backups don't include a box. Require it on every new response below.

@@ -141,23 +141,3 @@ export function Grid({ photos, compact = false }: { photos: Photo[]; compact?: b
         </div>
     );
 }
-export function useLocalVoice() {
-    const [error, setError] = useState(false);
-    useEffect(() => {
-        window.speechSynthesis?.getVoices();
-        return () => window.speechSynthesis?.cancel();
-    }, []);
-    function speak(text: string) {
-        const engine = window.speechSynthesis;
-        const voice = engine?.getVoices().find((v) => v.localService && /^en[-_]/i.test(v.lang));
-        if (!voice) return setError(true);
-        const line = new SpeechSynthesisUtterance(text);
-        line.voice = voice;
-        line.lang = voice.lang;
-        line.onerror = () => setError(true);
-        setError(false);
-        engine.cancel();
-        engine.speak(line);
-    }
-    return { speak, error };
-}

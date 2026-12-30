@@ -1,8 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { useSpeech } from './Speech';
 import SubjectPhoto, { Pencil } from './SubjectPhoto';
 import { categories, category, tags } from '../shared';
 import { cancelPending, db, removePhoto, waiting, type Photo, type Focus } from './db';
-import { Milestones, date, label, useLocalVoice, usePicture } from './ui';
+import { Milestones, date, label, usePicture } from './ui';
 
 function reading(name: string) {
     return name
@@ -199,7 +200,7 @@ export default function Detail({
     const url = usePicture(photo.id);
     const [editing, setEditing] = useState(false);
     const [error, setError] = useState('');
-    const { speak, error: voiceError } = useLocalVoice();
+    const speech = useSpeech(photo.result?.english);
     const busy = waiting.includes(photo.phase);
     const result = photo.result;
     const pending = photo.phase === 'pending' || photo.phase === 'retry_wait';
@@ -465,25 +466,32 @@ export default function Detail({
                                     <button
                                         className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-brand-muted hover:bg-brand-primary-soft"
                                         aria-label={result.english + 'を読み上げる'}
-                                        onClick={() => speak(result.english)}
+                                        disabled={speech.loading}
+                                        aria-busy={speech.loading}
+                                        onClick={speech.speak}
                                     >
-                                        <svg
-                                            width="21"
-                                            height="21"
-                                            viewBox="0 0 24 24"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth="2"
-                                            aria-hidden="true"
-                                        >
-                                            <path d="M3 9h4l5-4v14l-5-4H3Z M16 8q4 4 0 8 M19 5q7 7 0 14" />
-                                        </svg>
+                                        {speech.loading ? (
+                                            <span
+                                                aria-hidden="true"
+                                                className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent"
+                                            />
+                                        ) : (
+                                            <svg
+                                                width="21"
+                                                height="21"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth="2"
+                                                aria-hidden="true"
+                                            >
+                                                <path d="M3 9h4l5-4v14l-5-4H3Z M16 8q4 4 0 8 M19 5q7 7 0 14" />
+                                            </svg>
+                                        )}
                                     </button>
                                 </div>
                             )}
-                            {voiceError && (
-                                <p className="note text-center">端末内の英語の音声を利用できません。</p>
-                            )}
+                            {speech.feedback}
                             <p className="rounded-2xl border border-brand-primary/15 bg-brand-primary-soft p-5 text-center text-lg font-medium leading-relaxed">
                                 {result.description}
                             </p>

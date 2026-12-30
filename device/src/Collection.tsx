@@ -1,20 +1,11 @@
 import { lazy, Suspense, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useSpeech } from './Speech';
 import ViewModeSwitcher from '@/Components/ViewModeSwitcher';
 import QuizFlipCard from '@/Components/QuizFlipCard';
 import type { LibraryViewMode } from '@/types/models';
 import { categories } from '../shared';
 import { canQuiz, type Photo, waiting } from './db';
-import {
-    Milestones,
-    colors,
-    thresholds,
-    Thumbnail,
-    Grid,
-    month,
-    PhotoDate,
-    useLocalVoice,
-    usePicture,
-} from './ui';
+import { Milestones, colors, thresholds, Thumbnail, Grid, month, PhotoDate, usePicture } from './ui';
 
 const MapView = lazy(() => import('./MapView'));
 
@@ -363,31 +354,38 @@ function Question({ photo }: { photo: Photo }) {
     useLayoutEffect(() => {
         if (flipped) answer.current?.scrollIntoView({ block: 'start' });
     }, [flipped]);
-    const { speak, error } = useLocalVoice();
+    const speech = useSpeech(flipped ? photo.result?.english : undefined);
     return (
-        <QuizFlipCard
-            question={{
-                id: photo.id,
-                title: photo.title,
-                image_url: url ?? null,
-                category: photo.category,
-                english_name: photo.result?.english ?? null,
-                kid_friendly: photo.result?.description ?? null,
-                fun_fact: photo.result?.facts[0] ?? null,
-            }}
-            category={
-                photo.category
-                    ? { id: photo.category, name: categories[photo.category], color: colors[photo.category] }
-                    : undefined
-            }
-            answerRef={answer}
-            rememberedLabel="おぼえてた！"
-            onFlip={() => setFlipped(!flipped)}
-            flipped={flipped}
-            playTts={speak}
-            ttsLoading={false}
-            ttsError={error}
-        />
+        <>
+            <QuizFlipCard
+                question={{
+                    id: photo.id,
+                    title: photo.title,
+                    image_url: url ?? null,
+                    category: photo.category,
+                    english_name: photo.result?.english ?? null,
+                    kid_friendly: photo.result?.description ?? null,
+                    fun_fact: photo.result?.facts[0] ?? null,
+                }}
+                category={
+                    photo.category
+                        ? {
+                              id: photo.category,
+                              name: categories[photo.category],
+                              color: colors[photo.category],
+                          }
+                        : undefined
+                }
+                answerRef={answer}
+                rememberedLabel="おぼえてた！"
+                onFlip={() => setFlipped(!flipped)}
+                flipped={flipped}
+                playTts={speech.speak}
+                ttsLoading={speech.loading}
+                ttsError={!!speech.error}
+            />
+            {flipped && speech.feedback}
+        </>
     );
 }
 

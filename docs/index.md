@@ -19,19 +19,27 @@
 
 ## 文書一覧
 
-端末保存版の起動・運用・移行は [device.md](device.md) を参照する。以下の Laravel と Railway の手順は従来版用。
+現行版の起動と公開は [端末保存版の運用](device.md)、構成を変えた理由と影響は [移行レポート](laravel-to-cloudflare.md) を参照する。
 
 | 文書 | 責務 | 更新する条件 |
 |---|---|---|
+| [laravel-to-cloudflare.md](laravel-to-cloudflare.md) | Laravel 版と端末保存版の構成、使い方、運用の違い | 比較する構成や利用者への影響が変わるとき |
+| [device.md](device.md) | 端末保存版の起動、公開、データ保全 | 現行版の運用手順が変わる |
 | [product-principles.md](product-principles.md) | 誰のどんな課題を解くか、体験上の原則 | 対象利用者、提供価値、体験原則が変わる |
 | [brand-language.md](brand-language.md) | 読み手、言葉の意味、ブランド表現の境界 | 話者、用語の意味、伝える約束が変わる |
 | [user-flows.md](user-flows.md) | 複数画面をまたぐ導線と状態遷移の意図 | 導線、状態の意味、失敗後の復帰方法が変わる |
 | [ai-architecture.md](ai-architecture.md) | AI 処理の責務分担と設計理由 | 同期・非同期境界、外部サービス、保存責務が変わる |
 | [security-invariants.md](security-invariants.md) | 常に守るセキュリティ・プライバシー制約 | 制約を追加・変更するときだけ |
-| [setup.md](setup.md) | 新しい開発環境を立ち上げる手順 | 必要ツールや起動手順が変わる |
-| [deploy.md](deploy.md) | Railway のデプロイ・障害切り分け手順 | インフラ構成、起動方式、確認手順が変わる |
+| [setup.md](setup.md) | 旧 Laravel 版の開発環境を立ち上げる手順 | 必要ツールや起動手順が変わる |
+| [deploy.md](deploy.md) | 旧 Railway 環境の運用記録 | インフラ構成、起動方式、確認手順が変わる |
 
-## 実装上の一次ソース
+## 端末保存版の一次ソース
+
+- 画面と端末保存は `device/src/main.tsx`、`device/src/db.ts`、`device/src/backup.ts`
+- 送信と AI 処理は `device/src/queue.ts`、`device/worker/`
+- 配信と検証は `wrangler.jsonc`、`device/sw.js`、`device/tests/`
+
+## 旧 Laravel 版の一次ソース
 
 | 知りたいこと | 一次ソース |
 |---|---|

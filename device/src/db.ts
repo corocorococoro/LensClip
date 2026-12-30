@@ -37,7 +37,7 @@ export type Photo = RecordData & {
     // Pending selection is not part of the backup or of a finished result.
     focus?: Focus;
 };
-export type Settings = { id: 'device'; gps: boolean; consentVersion?: number };
+export type Settings = { id: 'device'; gps: boolean; consentVersion?: number; speechConsent?: boolean };
 export const defaults: Settings = { id: 'device', gps: false };
 export { consentVersion };
 export type Focus = { x: number; y: number };
@@ -48,6 +48,7 @@ class Collection extends Dexie {
     images!: Table<{ id: string; bytes: ArrayBuffer }, string>;
     thumbs!: Table<{ id: string; bytes: ArrayBuffer }, string>;
     settings!: Table<Settings, string>;
+    voices!: Table<{ key: string; created: number; bytes: ArrayBuffer }, string>;
 
     constructor() {
         super('LensClip');
@@ -78,6 +79,7 @@ class Collection extends Dexie {
                         delete p.attemptId;
                     });
             });
+        this.version(4).stores({ voices: 'key,created' });
     }
 }
 export const db = new Collection();
@@ -134,7 +136,9 @@ export function protectStorage() {
     })().catch(() => {});
 }
 
-export function setPreference(change: Pick<Settings, 'gps'> | { consentVersion: number }) {
+export function setPreference(
+    change: Pick<Settings, 'gps'> | { consentVersion: number } | { speechConsent: true },
+) {
     return db.transaction('rw', db.settings, async () => db.settings.put({ ...(await prefs()), ...change }));
 }
 
