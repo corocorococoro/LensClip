@@ -1,99 +1,109 @@
-import { useEffect, useRef } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import { useEffect, useRef, useState } from 'react';
+import type { ImageGps } from '@/lib/imageGps';
 
-interface LocationMapProps {
-    latitude: number;
-    longitude: number;
-    className?: string;
-}
-
-export default function LocationMap({ latitude, longitude, className = '' }: LocationMapProps) {
-    const mapRef = useRef<HTMLDivElement>(null);
-    const mapInstanceRef = useRef<L.Map | null>(null);
+function Preview({ latitude, longitude }: ImageGps) {
+    const node = useRef<HTMLDivElement>(null);
+    const [failed, setFailed] = useState(false);
 
     useEffect(() => {
-        if (!mapRef.current || mapInstanceRef.current) return;
+        const container = node.current;
+        if (!container || failed) return;
+        let disposed = false;
+        let map: import('leaflet').Map | undefined;
 
-        // Initialize map
-        const map = L.map(mapRef.current, {
-            center: [latitude, longitude],
-            zoom: 15,
-            zoomControl: false,
-            attributionControl: false,
-            dragging: false,
-            scrollWheelZoom: false,
-            doubleClickZoom: false,
-            touchZoom: false,
+        async function show(target: HTMLDivElement) {
+            const { L, streetTiles } = await import('@/lib/streetMap');
+            if (disposed) return;
+            map = L.map(target, {
+                center: [latitude, longitude],
+                zoom: 15,
+                zoomControl: false,
+                dragging: false,
+                scrollWheelZoom: false,
+                doubleClickZoom: false,
+                touchZoom: false,
+                boxZoom: false,
+                keyboard: false,
+            });
+            map.attributionControl.setPrefix(false);
+            streetTiles()
+                .on('tileerror', () => {
+                    if (!disposed) setFailed(true);
+                })
+                .addTo(map);
+        }
+
+        // Wait until the map is visible before requesting the surrounding area.
+        const observer = new IntersectionObserver(([entry]) => {
+            if (!entry.isIntersecting || disposed) return;
+            observer.disconnect();
+            show(container).catch(() => {
+                if (!disposed) setFailed(true);
+            });
         });
-
-        // Add tile layer (OpenStreetMap)
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-        }).addTo(map);
-
-        // Custom marker icon
-        const markerIcon = L.divIcon({
-            className: 'custom-marker',
-            html: `
-                <div style="
-                    width: 32px;
-                    height: 32px;
-                    background: #159E96;
-                    border-radius: 50% 50% 50% 0;
-                    transform: rotate(-45deg);
-                    border: 3px solid white;
-                    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                ">
-                    <div style="
-                        width: 10px;
-                        height: 10px;
-                        background: white;
-                        border-radius: 50%;
-                        transform: rotate(45deg);
-                    "></div>
-                </div>
-            `,
-            iconSize: [32, 32],
-            iconAnchor: [16, 32],
-        });
-
-        // Add marker
-        L.marker([latitude, longitude], { icon: markerIcon }).addTo(map);
-
-        mapInstanceRef.current = map;
-
+        observer.observe(container);
         return () => {
-            map.remove();
-            mapInstanceRef.current = null;
+            disposed = true;
+            observer.disconnect();
+            map?.remove();
         };
-    }, [latitude, longitude]);
+    }, [latitude, longitude, failed]);
 
-    // Google Maps link for external navigation
-    const googleMapsUrl = `https://www.google.com/maps?q=${latitude},${longitude}`;
+    if (failed)
+        return (
+            <div className="flex h-40 flex-col items-center justify-center bg-brand-canvas text-sm">
+                <p>地図を読み込めませんでした。</p>
+                <button
+                    type="button"
+                    className="min-h-11 font-bold text-brand-primary-dark"
+                    onClick={() => setFailed(false)}
+                >
+                    もう一度読み込む
+                </button>
+            </div>
+        );
 
     return (
-        <div className={`relative isolate w-full overflow-hidden rounded-2xl border border-brand-line bg-white ${className}`}>
-            <div className="flex items-center gap-2 border-b border-brand-line p-3.5 text-brand-primary-dark">
-                <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>
-                <span className="font-bold text-brand-ink">みつけたばしょ</span>
-            </div>
-            <div
-                ref={mapRef}
-                className="w-full h-40"
-                style={{ minHeight: '160px' }}
-            />
+        <div className="relative isolate h-40 bg-brand-sand-soft">
+            <div ref={node} className="h-full" />
+            <svg
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-1/2 left-1/2 z-[400] -translate-x-1/2 text-brand-primary drop-shadow"
+                width="34"
+                height="40"
+                viewBox="0 0 34 40"
+            >
+                <path
+                    d="M17 38S2 26 2 17a15 15 0 1 1 30 0c0 9-15 21-15 21Z"
+                    fill="currentColor"
+                    stroke="white"
+                    strokeWidth="2.5"
+                />
+                <circle cx="17" cy="17" r="5" fill="white" />
+            </svg>
+        </div>
+    );
+}
+
+type Props = ImageGps & { online?: boolean; className?: string };
+
+export default function LocationMap({ latitude, longitude, online = true, className = '' }: Props) {
+    return (
+        <section className={`overflow-hidden rounded-xl border border-brand-line bg-white ${className}`}>
+            <h2 className="px-3 py-2 font-bold">みつけたばしょ</h2>
+            {online ? (
+                <Preview latitude={latitude} longitude={longitude} />
+            ) : (
+                <p className="px-3 pb-2 text-sm text-brand-muted">地図を見るにはインターネット接続が必要です。</p>
+            )}
             <a
-                href={googleMapsUrl}
+                href={`https://www.google.com/maps?q=${latitude},${longitude}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="block min-h-11 border-t border-brand-line py-3 text-center text-sm font-bold text-brand-primary-dark transition-colors hover:bg-brand-primary-soft"
+                className="block min-h-11 border-t border-brand-line py-3 text-center text-sm font-bold text-brand-primary-dark hover:bg-brand-primary-soft"
             >
                 Google マップでひらく →
             </a>
-        </div>
+        </section>
     );
 }

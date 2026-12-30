@@ -205,6 +205,9 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                         <p>
                             「撮影場所を保存」をオンにした後で追加する写真が対象です。オフにしても、すでに記録した場所は残ります。
                         </p>
+                        <p>
+                            地図を表示すると、OpenStreetMapから周辺の地図を取得します。「Google マップでひらく」を押すと、撮影場所をGoogleに送ります。
+                        </p>
                         <p>場所を消すには、写真の「…」から「記録を編集」を開きます。</p>
                     </div>
                     {ai && (

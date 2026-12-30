@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import LocationMap from '@/Components/LocationMap';
 import { useSpeech } from './Speech';
 import SubjectPhoto, { Pencil } from './SubjectPhoto';
 import { categories, category, tags } from '../shared';
@@ -549,12 +550,8 @@ export default function Detail({
                             ))}
                         </div>
                     )}
-                    {(!savedWithoutName || photo.gps) && (
-                        <p className="note flex flex-wrap justify-center gap-x-3">
-                            {!savedWithoutName && <span>{date(photo.created)}</span>}
-                            {photo.gps && <span>撮影場所あり</span>}
-                        </p>
-                    )}
+                    {!busy && photo.gps && <LocationMap {...photo.gps} online={navigator.onLine} />}
+                    {!savedWithoutName && <p className="note text-center">{date(photo.created)}</p>}
                     {result && (
                         <p className="note">
                             AIの判定には間違いがあります。食べられるか、安全かの判断には使わないでください。

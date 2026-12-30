@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import { L, streetTiles } from '@/lib/streetMap';
 import type { Photo } from './db';
 
 export default function MapView({ photos }: { photos: Photo[] }) {
@@ -10,10 +9,7 @@ export default function MapView({ photos }: { photos: Photo[] }) {
         if (!node.current) return;
         const map = L.map(node.current);
         const group = L.featureGroup().addTo(map);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            maxZoom: 19,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-        }).addTo(map);
+        streetTiles().addTo(map);
         for (const photo of photos) {
             if (!photo.gps) continue;
             const link = document.createElement('a');
