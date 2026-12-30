@@ -82,7 +82,7 @@ export default function SubjectPhoto({
         );
     return (
         <div className="space-y-3">
-            <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-2xl border border-brand-line bg-brand-sand-soft shadow-surface">
+            <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-2xl border border-brand-line bg-brand-sand-soft">
                 <div
                     className="relative overflow-hidden"
                     style={{ width: Math.min(1, ratio ?? 1) * 100 + '%' }}

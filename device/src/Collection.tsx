@@ -16,7 +16,7 @@ function CategoryTile({ name, items, open }: { name: string; items: Photo[]; ope
         <button
             type="button"
             onClick={open}
-            className="group min-w-0 overflow-hidden rounded-2xl border border-brand-line bg-white text-left shadow-sm transition hover:border-brand-sand hover:shadow-surface active:scale-[0.99]"
+            className="group min-w-0 overflow-hidden rounded-xl border border-brand-line bg-white text-left transition hover:border-brand-sand active:scale-[0.99]"
         >
             <div className="grid aspect-[16/10] grid-cols-2 grid-rows-2 gap-px overflow-hidden bg-brand-line">
                 {items.slice(0, 3).map((photo, i) => (
@@ -35,7 +35,7 @@ function CategoryTile({ name, items, open }: { name: string; items: Photo[]; ope
                     </div>
                 ))}
             </div>
-            <div className="flex items-center justify-between gap-1 p-3.5">
+            <div className="flex items-center justify-between gap-1 p-3">
                 <div>
                     <h3 className="flex items-center gap-2 text-sm font-bold">
                         <span
@@ -67,7 +67,7 @@ function CategoryTile({ name, items, open }: { name: string; items: Photo[]; ope
     );
 }
 
-export function Library({ photos }: { photos: Photo[] }) {
+export function Library({ photos, activeCount }: { photos: Photo[]; activeCount: number }) {
     const [query, setQuery] = useState('');
     const [mode, setMode] = useState<LibraryViewMode>('date');
     const [pending, setPending] = useState(false);
@@ -75,7 +75,6 @@ export function Library({ photos }: { photos: Photo[] }) {
     const [category, setCategory] = useState('');
     const [tag, setTag] = useState('');
     const tags = Array.from(new Set(photos.flatMap((p) => p.tags)));
-    const active = photos.filter((p) => waiting.includes(p.phase)).length;
     const matches = photos.filter(
         (p) =>
             (!pending || waiting.includes(p.phase)) &&
@@ -99,11 +98,11 @@ export function Library({ photos }: { photos: Photo[] }) {
     }
     return (
         <section>
-            <div className="mb-5 flex items-center justify-between">
+            <div className="mb-3 flex items-center justify-between">
                 <h1 className="text-3xl font-bold tracking-[-0.04em]">図鑑</h1>
                 <span className="note">{(selected ?? matches).length}枚</span>
             </div>
-            <div className="mb-6">
+            <div className="mb-3">
                 <ViewModeSwitcher
                     currentMode={mode}
                     onModeChange={(m) => {
@@ -113,23 +112,23 @@ export function Library({ photos }: { photos: Photo[] }) {
                     }}
                 />
             </div>
-            {(active > 0 || pending) && (
+            {(activeCount > 0 || pending) && (
                 <button
-                    className="mb-3 min-h-11 text-sm font-bold text-brand-primary-dark"
+                    className="mb-1 min-h-11 text-sm font-bold text-brand-primary-dark"
                     aria-pressed={pending}
                     onClick={() => {
                         setPending(!pending);
                         reset();
                     }}
                 >
-                    {pending ? '← 図鑑の表示に戻る' : '調べている写真 ' + active + '件 →'}
+                    {pending ? '← 図鑑の表示に戻る' : '結果待ちの写真 ' + activeCount + '件 →'}
                 </button>
             )}
-            <div className="relative mb-5">
+            <div className="relative mb-2">
                 <input
                     type="search"
                     aria-label="図鑑を検索"
-                    className="lens-field min-h-12 py-3 pl-11 pr-4"
+                    className="lens-field min-h-11 py-2.5 pl-11 pr-4"
                     placeholder="名前で探す"
                     value={query}
                     onChange={(e) => {
@@ -151,7 +150,7 @@ export function Library({ photos }: { photos: Photo[] }) {
             </div>
             {mode === 'date' && tags.length > 0 && (
                 <div
-                    className="scrollbar-hide -mx-4 mb-7 flex gap-2 overflow-x-auto px-4 pb-1"
+                    className="scrollbar-hide -mx-4 mb-2 flex gap-2 overflow-x-auto px-4 py-1"
                     role="group"
                     aria-label="タグでフィルタ"
                 >
@@ -182,11 +181,11 @@ export function Library({ photos }: { photos: Photo[] }) {
                 </Suspense>
             ) : mode === 'category' && !selected ? (
                 <section>
-                    <div className="mb-4 flex items-baseline justify-between">
+                    <div className="mb-2 mt-3 flex items-baseline justify-between">
                         <h2 className="lens-section-title">カテゴリ</h2>
                         <span className="text-xs text-brand-muted">見つけたものを種類ごとに</span>
                     </div>
-                    <div className="grid grid-cols-2 items-start gap-3">
+                    <div className="grid grid-cols-2 items-start gap-2">
                         {Array.from(groups, ([name, items]) => (
                             <CategoryTile
                                 key={name}
@@ -198,25 +197,25 @@ export function Library({ photos }: { photos: Photo[] }) {
                     </div>
                 </section>
             ) : (
-                <div className="space-y-9">
+                <div className="space-y-5">
                     {selected ? (
                         <section>
                             <button
-                                className="mb-3 min-h-11 text-sm font-bold text-brand-primary-dark"
+                                className="mb-1 min-h-11 text-sm font-bold text-brand-primary-dark"
                                 onClick={reset}
                             >
                                 ← カテゴリ一覧に戻る
                             </button>
-                            <h2 className="lens-section-title mb-4">{category}</h2>
+                            <h2 className="lens-section-title mb-2">{category}</h2>
                             <Grid photos={selected.slice(0, limit)} />
                         </section>
                     ) : (
                         Array.from(groups, ([name, items]) => (
                             <section key={name}>
-                                <div className="mb-4 flex items-baseline justify-between gap-4">
+                                <div className="flex items-center justify-between gap-4">
                                     <h2 className="text-lg font-bold tracking-tight">{name}</h2>
                                     <a
-                                        className="text-sm font-bold text-brand-primary-dark"
+                                        className="inline-flex min-h-11 items-center text-sm font-bold text-brand-primary-dark"
                                         href={'#/magazine/' + items[0].created}
                                     >
                                         この月の号 →
@@ -242,12 +241,12 @@ function PagePhoto({ photo, position }: { photo: Photo; position: number }) {
     return (
         <a
             href={'#/photo/' + photo.id}
-            className="block break-inside-avoid overflow-hidden rounded-2xl border border-brand-line bg-white shadow-sm"
+            className="block break-inside-avoid overflow-hidden rounded-xl border border-brand-line bg-white"
         >
             <div className="aspect-square overflow-hidden bg-brand-sand-soft">
                 <Thumbnail photo={photo} />
             </div>
-            <div className="break-words px-3.5 py-3">
+            <div className="break-words px-3 py-2.5">
                 <p className="text-[11px] font-semibold text-brand-muted">
                     <PhotoDate photo={photo} position={position} />
                 </p>
@@ -285,9 +284,9 @@ function Cover({ issue, current }: { issue: Photo[]; current: string }) {
     return (
         <section
             aria-label="表紙"
-            className="print-exact mb-8 break-after-page break-inside-avoid overflow-hidden rounded-3xl border border-brand-line bg-white shadow-surface"
+            className="print-exact mb-5 break-after-page break-inside-avoid overflow-hidden rounded-2xl border border-brand-line bg-white print:mb-8"
         >
-            <div className="bg-brand-primary-soft px-6 pb-5 pt-7 text-center">
+            <div className="bg-brand-primary-soft p-4 print:px-6 print:pb-5 print:pt-7 text-center">
                 <h1 className="text-3xl font-bold tracking-[-0.04em]">
                     月刊図鑑 <span className="whitespace-nowrap">{current}号</span>
                 </h1>
@@ -302,12 +301,12 @@ function Cover({ issue, current }: { issue: Photo[]; current: string }) {
                     )}
                 </div>
             </div>
-            <div className="px-6 pb-7 pt-5">
+            <div className="p-4 print:px-6 print:pb-7 print:pt-5">
                 {url && (
                     <img
                         src={url}
                         alt={photo.title || '今月の表紙'}
-                        className="aspect-square w-full print:mx-auto print:max-w-md rounded-2xl object-cover shadow-surface"
+                        className="aspect-square w-full print:mx-auto print:max-w-md rounded-xl object-cover"
                     />
                 )}
             </div>
@@ -322,7 +321,7 @@ export function Magazine({ photos, initial }: { photos: Photo[]; initial?: strin
     const issue = photos.filter((p) => month(p.created) === current);
     return (
         <section>
-            <div className="mb-5 flex justify-between print:hidden">
+            <div className="mb-3 flex justify-between print:hidden">
                 <select
                     aria-label="号を選ぶ"
                     className="rounded-xl border-brand-line"
@@ -338,7 +337,7 @@ export function Magazine({ photos, initial }: { photos: Photo[]; initial?: strin
                 </button>
             </div>
             <Cover issue={issue} current={current} />
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2 print:gap-3">
                 {issue.map((p, i) => (
                     <PagePhoto key={p.id} photo={p} position={i + 1} />
                 ))}
@@ -400,7 +399,7 @@ export function Quiz({ photos }: { photos: Photo[] }) {
     const current = questions[index];
     return (
         <section className="[overflow-wrap:anywhere]">
-            <div className="mb-6 flex items-end justify-between gap-4">
+            <div className="mb-3 flex items-end justify-between gap-4">
                 <h1 className="text-3xl font-bold tracking-[-0.04em]">発見クイズ</h1>
                 {current && (
                     <span className="shrink-0 rounded-full bg-brand-primary-soft px-3 py-1.5 text-sm font-bold tabular-nums text-brand-primary-dark">
@@ -410,7 +409,7 @@ export function Quiz({ photos }: { photos: Photo[] }) {
             </div>
             {options.length > 0 && (
                 <div
-                    className="scrollbar-hide mb-6 flex gap-2 overflow-x-auto pb-1"
+                    className="scrollbar-hide mb-2 flex gap-2 overflow-x-auto pb-1"
                     role="group"
                     aria-label="カテゴリで選ぶ"
                 >
@@ -434,7 +433,7 @@ export function Quiz({ photos }: { photos: Photo[] }) {
             ) : current ? (
                 <Question key={current.id} photo={current} />
             ) : (
-                <div className="lens-surface flex flex-col items-center gap-4 px-6 py-12 text-center">
+                <div className="panel flex flex-col items-center gap-3 py-8 text-center">
                     <span className="text-5xl" aria-hidden="true">
                         🎉
                     </span>
@@ -444,7 +443,7 @@ export function Quiz({ photos }: { photos: Photo[] }) {
                     </button>
                 </div>
             )}
-            <div className="mt-6 flex flex-col items-center gap-3">
+            <div className="mt-4 flex flex-col items-center gap-1">
                 {current && (
                     <button
                         className="min-h-11 rounded-full bg-brand-primary px-6 py-2.5 text-sm font-bold text-white shadow-sm"

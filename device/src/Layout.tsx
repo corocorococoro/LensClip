@@ -80,17 +80,21 @@ export default function Layout({
                 本文へ移動
             </a>
             <header className="safe-area-top sticky top-0 z-40 shrink-0 border-b border-brand-line/80 bg-white print:hidden">
-                <div className="flex h-16 items-center justify-between px-4">
+                <div className="flex h-[var(--header-height)] items-center justify-between px-4">
                     <a
                         href="#/"
-                        className="flex items-center gap-2.5 rounded-lg"
+                        className="flex min-h-11 items-center gap-2 rounded-lg"
                         aria-label="LensClip ホーム"
                     >
-                        <BrandMark className="h-9 w-9 shadow-sm" compact />
+                        <BrandMark className="h-8 w-8" compact />
                         <span className="text-lg font-bold tracking-[-0.025em] text-brand-ink">LensClip</span>
                     </a>
 
-                    <a href="#/settings" className="soft gap-2" aria-label="設定">
+                    <a
+                        href="#/settings"
+                        className="-mr-2 inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-bold text-brand-primary-dark hover:bg-brand-primary-soft"
+                        aria-label="設定"
+                    >
                         <svg
                             aria-hidden="true"
                             width="17"
@@ -108,11 +112,11 @@ export default function Layout({
                     </a>
                 </div>
             </header>
-            <main tabIndex={-1} id="main-content" className="px-4 py-6">
+            <main tabIndex={-1} id="main-content" className={page === 'photo' ? 'px-4 pt-2' : 'px-4 pt-3'}>
                 {children}
             </main>
             <nav
-                className="device-footer safe-area-bottom fixed inset-x-0 bottom-0 z-50 border-t border-brand-line bg-white shadow-[0_-10px_35px_rgba(61,52,44,0.08)] print:hidden"
+                className="device-footer safe-area-bottom fixed inset-x-0 bottom-0 z-50 border-t border-brand-line bg-white print:hidden"
                 aria-label="メインナビゲーション"
             >
                 <div className="grid grid-cols-3 items-end px-5 pb-1 pt-2">
@@ -130,7 +134,7 @@ export default function Layout({
                             type="button"
                             onClick={pick}
                             aria-label="写真を撮る・選ぶ"
-                            className="flex h-16 w-16 items-center justify-center rounded-full border-[5px] border-brand-canvas bg-brand-primary text-white shadow-lg shadow-brand-primary/20 transition hover:bg-brand-primary-dark active:scale-95"
+                            className="flex h-16 w-16 items-center justify-center rounded-full border-[5px] border-brand-canvas bg-brand-primary text-white shadow-sm transition hover:bg-brand-primary-dark active:scale-95"
                         >
                             <CameraIcon className="h-7 w-7" />
                         </button>

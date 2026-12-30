@@ -127,17 +127,17 @@ function App() {
                     }}
                 />
                 {!online && (
-                    <p className="mb-4 rounded-xl bg-brand-sand-soft p-3 text-sm">
+                    <p className="mb-3 rounded-xl bg-brand-sand-soft p-3 text-sm">
                         オフラインです。写真は図鑑に保存できます。
                     </p>
                 )}
                 {saving > 0 && (
-                    <p role="status" className="mb-4 rounded-xl bg-brand-primary-soft p-3">
+                    <p role="status" className="mb-3 rounded-xl bg-brand-primary-soft p-3">
                         写真を保存中です（残り{saving}枚）。画面を閉じずにお待ちください。
                     </p>
                 )}
                 {error && (
-                    <p role="alert" className="mb-4 rounded-xl bg-brand-coral-soft p-3">
+                    <p role="alert" className="mb-3 rounded-xl bg-brand-coral-soft p-3">
                         {error}{' '}
                         <button onClick={() => setError('')} className="underline">
                             閉じる
@@ -145,7 +145,7 @@ function App() {
                     </p>
                 )}
                 {page === 'library' ? (
-                    <Library photos={photos} />
+                    <Library photos={photos} activeCount={activeCount} />
                 ) : page === 'settings' ? (
                     <Settings
                         key={id}
@@ -174,7 +174,7 @@ function App() {
                         </a>
                     )
                 ) : (
-                    <Home photos={photos} pick={pick} />
+                    <Home photos={photos} pick={pick} activeCount={activeCount} />
                 )}
             </Layout>
         </Milestones.Provider>

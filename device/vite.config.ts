@@ -22,19 +22,23 @@ export default defineConfig({
             name: 'offline-shell',
             enforce: 'post',
             generateBundle(_, bundle) {
-                const paths = [
-                    '/',
-                    '/mark.svg',
+                const publicPaths = [
+                    '/icon-180.png',
                     '/icon-192.png',
                     '/icon-512.png',
+                    '/icon-maskable-512.png',
                     '/manifest.webmanifest',
+                ];
+                const paths = [
+                    '/',
+                    ...publicPaths,
                     ...Object.keys(bundle)
                         .filter((name) => name.startsWith('assets/'))
                         .map((name) => '/' + name),
                 ];
                 const template = readFileSync('device/sw.js', 'utf8');
                 const hash = createHash('sha256').update(JSON.stringify(paths)).update(template);
-                for (const file of paths.slice(1, 5)) hash.update(readFileSync('device/public' + file));
+                for (const file of publicPaths) hash.update(readFileSync('device/public' + file));
                 hash.update(readFileSync('device/index.html'));
                 this.emitFile({
                     type: 'asset',

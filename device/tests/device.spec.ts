@@ -134,6 +134,29 @@ test('opens without login, saves, edits, finds, quizzes and restores without dup
     await expect(page.locator('main img')).toBeVisible();
 });
 
+test('home screen icons are cached at the sizes declared for iOS and Android', async ({ page }) => {
+    await page.goto('/');
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    const icons = await page.evaluate(async () => {
+        const apple = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]')!;
+        const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!;
+        const { icons } = await (await fetch(manifest.href)).json();
+        const entries = [...icons, { src: apple.href, purpose: 'apple', sizes: apple.sizes.value }];
+        return Promise.all(entries.map(async ({ src, sizes, purpose = 'any' }) => {
+            const response = await caches.match(src);
+            if (!response) throw new Error('Missing cached icon: ' + src);
+            const image = await createImageBitmap(await response.blob());
+            const actual = image.width + 'x' + image.height;
+            image.close();
+            return { purpose, sizes, actual };
+        }));
+    });
+    for (const icon of icons) expect(icon.actual).toBe(icon.sizes);
+    expect(icons.map(({ purpose, sizes }) => purpose + ' ' + sizes)).toEqual(
+        expect.arrayContaining(['apple 180x180', 'any 192x192', 'any 512x512', 'maskable 512x512']),
+    );
+});
+
 test('offline shell persists a queued photo and reconnects once across two tabs', async ({
     page,
     context,
@@ -416,6 +439,12 @@ test('offline cancellation leaves a photo without sending it on reconnect', asyn
         window.dispatchEvent(new Event('offline'));
     });
     await upload(page, true);
+    await expect(page.getByText('分析待ち', { exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'ホーム', exact: true }).click();
+    await expect(page.getByText('結果待ち 1件')).toBeVisible();
+    await page.getByRole('link', { name: '図鑑を見る', exact: true }).click();
+    await page.getByRole('button', { name: '結果待ちの写真 1件 →' }).click();
+    await page.locator('main a[href^="#/photo/"]').click();
     await page.getByRole('button', { name: '送信を取り消す' }).click();
     await expect(page.getByText('図鑑に保存しました')).toBeVisible();
     await page.evaluate(() => {
@@ -694,8 +723,22 @@ test('a failed crop keeps the earlier answer, retries the crop only and stops on
     expect(outgoing[2]).toEqual(outgoing[1]);
 });
 
+async function emulateSafeArea(page: Page, top: number, bottom: number) {
+    await page.addStyleTag({
+        content: `
+            :root { --safe-top: ${top}px; --safe-bottom: ${bottom}px; }
+            .safe-area-top { padding-top: var(--safe-top); }
+            .safe-area-bottom { padding-bottom: var(--safe-bottom); }
+        `,
+    });
+}
+
 test('mobile discovery grid and detail preserve photo, badge and name positions', async ({ page }, info) => {
-    await enable(page, async () => ({ status: 200, data: answer }));
+    const viewport = { width: 390, height: 844 };
+    await page.setViewportSize(viewport);
+    const description = 'ひまわりは、夏に大きな黄色い花を咲かせるよ。';
+    await enable(page, async () => ({ status: 200, data: { ...answer, description } }));
+    await emulateSafeArea(page, 47, 34);
     const picker = page.waitForEvent('filechooser');
     await camera(page).click();
     await page.getByRole('button', { name: '同意して写真を選ぶ' }).click();
@@ -710,6 +753,10 @@ test('mobile discovery grid and detail preserve photo, badge and name positions'
     const first = await box(cards.first().locator('img'));
     const second = await box(cards.nth(1));
     const third = await box(cards.nth(2));
+    // The first row starts in the top half and the next row is easy to spot above the camera.
+    const cameraTop = (await box(page.locator('nav button'))).y;
+    expect(first.y).toBeLessThan(viewport.height / 2);
+    expect(third.y + third.height / 2).toBeLessThan(cameraTop);
     expect(second.x).toBeGreaterThan(first.x + first.width);
     expect(third.y).toBeGreaterThan(first.y + first.height);
     expect((await box(cards.first().getByText('しょくぶつ', { exact: true }))).y).toBeLessThan(first.y + 30);
@@ -722,10 +769,15 @@ test('mobile discovery grid and detail preserve photo, badge and name positions'
     expect(badge.x).toBeLessThan(image.x + 20);
     expect(badge.y).toBeLessThan(image.y + 20);
     expect(heading.y).toBeGreaterThan(image.y + image.height);
+    const readAloud = await box(page.getByText(description));
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(readAloud.y + readAloud.height).toBeLessThanOrEqual(cameraTop);
     await page.screenshot({ path: info.outputPath('detail-mobile.png'), scale: 'css' });
     await page.getByRole('link', { name: 'ホーム', exact: true }).click();
     await expect(cards).toHaveCount(3);
-    expect((await box(cards.first())).y).toBe((await box(cards.last())).y);
+    const recent = await box(cards.first());
+    expect(recent.y).toBe((await box(cards.last())).y);
+    expect(recent.y + recent.height).toBeLessThan(viewport.height / 2);
     await page.screenshot({ path: info.outputPath('home-mobile.png'), scale: 'css' });
 });
 
@@ -992,13 +1044,7 @@ test.describe('installed app layout', () => {
     test.beforeEach(async ({ page }) => {
         await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
         await enable(page, async () => ({ status: 200, data: answer }));
-        await page.addStyleTag({
-            content: `
-                :root { --safe-top: 59px; --safe-bottom: 34px; }
-                .safe-area-top { padding-top: var(--safe-top); }
-                .safe-area-bottom { padding-bottom: var(--safe-bottom); }
-            `,
-        });
+        await emulateSafeArea(page, 59, 34);
     });
 
     test('dialogs stay in the safe area, and photo actions and the editor clear the bars', async ({
