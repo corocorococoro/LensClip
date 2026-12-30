@@ -556,6 +556,26 @@ for (const schema of [1, 2])
         },
     );
 
+test('settings shows the installed version below the actions, even offline', async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto('/');
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await settings(page);
+    const version = page.getByText(/^バージョン \d{4}\.\d{2}\.\d{2}\.\d{4}$/);
+    await expect(version).toBeVisible();
+    const text = await version.innerText();
+    const remove = (await page.getByRole('button', { name: 'この図鑑を削除' }).boundingBox())!;
+    const box = (await version.boundingBox())!;
+    expect(box.y).toBeGreaterThan(remove.y + remove.height);
+    expect(box.y + box.height).toBeLessThan((await page.locator('nav button').boundingBox())!.y);
+    await page.screenshot({ path: info.outputPath('settings-version.png'), scale: 'css' });
+    await page.getByText('バックアップと機種変更').click();
+    await expect(version).toHaveCount(0);
+    await page.context().setOffline(true);
+    await page.getByText('設定に戻る').click();
+    await expect(version).toHaveText(text);
+});
+
 test('storage answers where photos go and leads straight to a backup', async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 650 });
     await page.goto('/');

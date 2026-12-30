@@ -272,6 +272,9 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                         <Icon name="next" />
                     </button>
                     {feedback}
+                    <p className="select-text pt-2 text-center text-xs tabular-nums text-brand-muted">
+                        バージョン {import.meta.env.VITE_APP_VERSION}
+                    </p>
                     <dialog
                         ref={dialog}
                         aria-labelledby="clear-title"
