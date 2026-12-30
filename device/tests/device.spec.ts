@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { tiff, wrap } from '../../tests/frontend/fixtures/imageMetadata.mjs';
 
 const answer = {
     box_2d: [200, 100, 800, 700],
@@ -30,11 +31,11 @@ const edit = async (page: Page) => {
     await menu(page);
     await page.getByRole('button', { name: '記録を編集' }).click();
 };
-const upload = async (page: Page, consent = false) => {
+const upload = async (page: Page, consent = false, file = photo) => {
     const picker = page.waitForEvent('filechooser');
     await camera(page).click();
     if (consent) await page.getByRole('button', { name: '同意して写真を選ぶ' }).click();
-    await (await picker).setFiles(photo);
+    await (await picker).setFiles(file);
 };
 // Playwright route interception is inconsistent with an active WebKit service worker.
 // Stub only the AI transport, leaving the real app, IndexedDB and shell caching enabled.
@@ -555,6 +556,90 @@ for (const schema of [1, 2])
             expect(calls).toBe(1);
         },
     );
+
+test.describe('photo location', () => {
+    test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
+
+    test('the saved location is shown only on its photo and disappears when removed', async ({ page }, info) => {
+        const tiles: string[] = [];
+        const google: string[] = [];
+        let failTiles = true;
+        await page.route('https://tile.openstreetmap.org/**', (route) => {
+            tiles.push(route.request().url());
+            return failTiles
+                ? route.fulfill({ status: 503, headers: { 'Cache-Control': 'no-store' } })
+                : route.fulfill({ contentType: 'image/png', body: photo.buffer });
+        });
+        await page.route('https://www.google.com/maps**', (route) => {
+            google.push(route.request().url());
+            return route.abort();
+        });
+        await enable(page, async () => ({ status: 200, data: answer }));
+        const jpeg = await page.evaluate(() =>
+            document.createElement('canvas').toDataURL('image/jpeg').split(',')[1],
+        );
+        // Attach a synthetic GPS EXIF segment to a decodable image.
+        const located = {
+            name: 'location.jpg',
+            mimeType: 'image/jpeg',
+            buffer: Buffer.concat([wrap(tiff()).subarray(0, -2), Buffer.from(jpeg, 'base64').subarray(2)]),
+        };
+        const heading = page.getByRole('heading', { name: 'みつけたばしょ' });
+        const link = page.getByRole('link', { name: /Google マップでひらく/ });
+        await upload(page, true, located);
+        await expect(page.getByRole('heading', { name: answer.name })).toBeVisible();
+        await expect(heading).toHaveCount(0);
+        await expect(link).toHaveCount(0);
+
+        await settings(page);
+        await page.getByText('撮影場所を保存', { exact: true }).click();
+        await expect(page.getByRole('switch')).toBeChecked();
+        await upload(page, false, located);
+        await expect(page.getByRole('heading', { name: answer.name })).toBeVisible();
+        await expect(heading).toBeVisible();
+        await expect(heading).not.toBeInViewport();
+        await expect(page.getByText('撮影場所あり')).toHaveCount(0);
+        expect(tiles).toHaveLength(0);
+        await expect(link).toHaveAttribute('href', 'https://www.google.com/maps?q=35.5,139.75');
+        await expect(link).toHaveAttribute('rel', /noreferrer/);
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        const retry = page.getByRole('button', { name: 'もう一度読み込む' });
+        await expect(retry).toBeVisible();
+        failTiles = false;
+        await retry.click();
+        const tile = page.locator('.leaflet-tile-loaded').first();
+        await expect(tile).toBeVisible();
+        await expect(page.getByRole('link', { name: 'OpenStreetMap' })).toBeVisible();
+        expect(tiles.length).toBeGreaterThan(0);
+        expect(tiles.every((url) => /^https:\/\/tile\.openstreetmap\.org\/15\/\d+\/\d+\.png$/.test(url))).toBe(true);
+        const box = (await link.boundingBox())!;
+        expect(box.y + box.height).toBeLessThanOrEqual((await page.locator('nav button').boundingBox())!.y);
+        await page.screenshot({ path: info.outputPath('photo-location.png'), scale: 'css' });
+        expect(google).toHaveLength(0);
+
+        await page.evaluate(() => {
+            Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+            window.dispatchEvent(new Event('offline'));
+        });
+        await expect(page.getByText('地図を見るにはインターネット接続が必要です。')).toBeVisible();
+        await expect(tile).toHaveCount(0);
+        await page.evaluate(() => {
+            Reflect.deleteProperty(navigator, 'onLine');
+            window.dispatchEvent(new Event('online'));
+        });
+        await heading.scrollIntoViewIfNeeded();
+        await expect(tile).toBeVisible();
+        await edit(page);
+        await page.getByLabel('この記録から撮影場所を削除').check();
+        await page.getByRole('button', { name: '保存する', exact: true }).click();
+        await expect(page.getByRole('heading', { name: answer.name })).toBeVisible();
+        await expect(heading).toHaveCount(0);
+        await expect(link).toHaveCount(0);
+        await page.reload();
+        await expect(page.getByRole('heading', { name: answer.name })).toBeVisible();
+        await expect(heading).toHaveCount(0);
+    });
+});
 
 test('settings shows the installed version below the actions, even offline', async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 568 });

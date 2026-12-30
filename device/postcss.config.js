@@ -7,7 +7,7 @@ export default {
             ...shared,
             content: [
                 './device/src/**/*.tsx',
-                './resources/js/Components/{BrandMark,QuizFlipCard,ViewModeSwitcher,ui/EmptyState}.tsx',
+                './resources/js/Components/{BrandMark,LocationMap,QuizFlipCard,ViewModeSwitcher,ui/EmptyState}.tsx',
             ],
             theme: { ...shared.theme, screens: {} },
         },
