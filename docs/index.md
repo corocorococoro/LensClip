@@ -19,8 +19,6 @@
 
 ## 文書一覧
 
-現行版の起動と公開は [端末保存版の運用](device.md)、構成を変えた理由と影響は [移行レポート](laravel-to-cloudflare.md) を参照する。
-
 | 文書 | 責務 | 更新する条件 |
 |---|---|---|
 | [laravel-to-cloudflare.md](laravel-to-cloudflare.md) | Laravel 版と端末保存版の構成、使い方、運用の違い | 比較する構成や利用者への影響が変わるとき |
@@ -33,13 +31,15 @@
 | [setup.md](setup.md) | 旧 Laravel 版の開発環境を立ち上げる手順 | 必要ツールや起動手順が変わる |
 | [deploy.md](deploy.md) | 旧 Railway 環境の運用記録 | インフラ構成、起動方式、確認手順が変わる |
 
-## 端末保存版の一次ソース
+## 実装上の一次ソース
+
+### 端末保存版
 
 - 画面と端末保存は `device/src/main.tsx`、`device/src/db.ts`、`device/src/backup.ts`
 - 送信と AI 処理は `device/src/queue.ts`、`device/worker/`
 - 配信と検証は `wrangler.jsonc`、`device/sw.js`、`device/tests/`
 
-## 旧 Laravel 版の一次ソース
+### 旧 Laravel 版
 
 | 知りたいこと | 一次ソース |
 |---|---|
