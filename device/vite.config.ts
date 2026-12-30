@@ -5,9 +5,14 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { checkPublic } from './check-public.mjs';
 
+// Freeze the build time (JST) in the app so cached copies report their own version.
+const buildJst = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString();
+const version = buildJst.slice(0, 16).replace(/[-T]/g, '.').replace(':', '');
+
 export default defineConfig({
     root: 'device',
     envDir: false,
+    define: { 'import.meta.env.VITE_APP_VERSION': JSON.stringify(version) },
     resolve: { alias: { '@': resolve('resources/js') } },
     plugins: [
         react(),
