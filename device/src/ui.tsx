@@ -100,7 +100,7 @@ function Card({ photo, position, compact }: { photo: Photo; position: number; co
     return (
         <a
             href={'#/photo/' + photo.id}
-            className="group block min-w-0 overflow-hidden rounded-2xl border border-brand-line bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-brand-sand/80 hover:shadow-surface active:scale-[0.99]"
+            className="group block min-w-0 overflow-hidden rounded-xl border border-brand-line bg-white transition hover:border-brand-sand active:scale-[0.99]"
         >
             <div className="relative aspect-square overflow-hidden bg-brand-sand-soft">
                 <Thumbnail photo={photo} />
@@ -119,8 +119,14 @@ function Card({ photo, position, compact }: { photo: Photo; position: number; co
                     </span>
                 )}
             </div>
-            <div className={compact ? 'px-2.5 py-2' : 'px-3 py-2.5'}>
-                <p className={(compact ? 'text-xs' : 'text-sm') + ' truncate font-bold text-brand-ink'}>
+            <div className={compact ? 'px-2 py-1.5' : 'px-2.5 py-2'}>
+                <p
+                    className={
+                        (compact ? 'text-xs' : 'text-sm') +
+                        ' font-bold text-brand-ink ' +
+                        (photo.title ? 'truncate' : 'text-balance')
+                    }
+                >
                     {photo.title || <PhotoDate photo={photo} position={position} />}
                 </p>
                 {status && (
@@ -134,7 +140,7 @@ function Card({ photo, position, compact }: { photo: Photo; position: number; co
 }
 export function Grid({ photos, compact = false }: { photos: Photo[]; compact?: boolean }) {
     return (
-        <div className={compact ? 'grid grid-cols-3 gap-2.5' : 'grid grid-cols-2 gap-3'}>
+        <div className={compact ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-2 gap-2'}>
             {photos.map((p, i) => (
                 <Card photo={p} position={i + 1} compact={compact} key={p.id} />
             ))}

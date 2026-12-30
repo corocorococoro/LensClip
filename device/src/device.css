@@ -10,10 +10,10 @@
         @apply text-sm leading-relaxed text-brand-muted;
     }
     .panel {
-        @apply rounded-2xl border border-brand-line bg-white p-5 shadow-surface;
+        @apply rounded-xl border border-brand-line bg-white p-4;
     }
     .setting-row {
-        @apply flex min-h-16 items-center gap-3 py-3 text-sm font-bold text-brand-primary-dark;
+        @apply flex min-h-14 items-center gap-3 py-2 text-sm font-bold text-brand-primary-dark;
     }
 }
 
@@ -21,9 +21,9 @@
 :root {
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --header-height: 3.25rem;
     --camera-space: calc(var(--safe-bottom) + 6.75rem);
-    --page-end: max(8rem, var(--camera-space));
-    scroll-padding-top: calc(var(--safe-top) + 4.5rem);
+    scroll-padding-top: calc(var(--safe-top) + var(--header-height) + 0.5rem);
     scroll-padding-bottom: var(--camera-space);
 }
 
@@ -35,7 +35,7 @@
         margin-inline: auto;
     }
     .device-layout {
-        padding-bottom: var(--page-end);
+        padding-bottom: max(8rem, var(--camera-space));
     }
 }
 
@@ -61,7 +61,7 @@ body:has(dialog[open]) {
 
 .device-map {
     height: 55vh;
-    max-height: calc(100dvh - var(--safe-top) - var(--page-end) - 6rem);
+    max-height: calc(100dvh - var(--safe-top) - var(--camera-space) - 6rem);
 }
 
 @keyframes recognition-pulse {

@@ -150,7 +150,7 @@ function Consent({
             ref={dialog}
             onCancel={cancel}
             aria-labelledby="consent-title"
-            className="device-dialog max-w-sm rounded-3xl bg-white p-6 text-brand-ink shadow-lift backdrop:bg-black/40"
+            className="device-dialog max-w-sm rounded-2xl bg-white p-4 text-brand-ink shadow-lift backdrop:bg-black/40"
         >
             <div className="overflow-y-auto overscroll-contain" tabIndex={0}>
                 <h2 id="consent-title" className="lens-section-title">
@@ -170,7 +170,7 @@ function Consent({
                 </p>
                 <p className="note mt-2">送信後は取り消せません。</p>
             </div>
-            <div className="mt-5 shrink-0">
+            <div className="mt-3 shrink-0">
                 <button
                     className="action w-full"
                     onClick={() => {

@@ -23,7 +23,7 @@ function Editor({ photo, close }: { photo: Photo; close: () => void }) {
     const changed = photo.result && reading(title) !== reading(photo.title);
     return (
         <form
-            className="panel space-y-4"
+            className="panel space-y-3"
             ref={editor}
             onSubmit={async (e) => {
                 e.preventDefault();
@@ -262,9 +262,9 @@ export default function Detail({
     }
 
     return (
-        <section className="space-y-4 [overflow-wrap:anywhere]">
+        <section className="space-y-2 [overflow-wrap:anywhere]">
             <div className="flex items-center justify-between">
-                <a href="#/library" className="font-bold text-brand-primary-dark">
+                <a href="#/library" className="inline-flex min-h-11 items-center font-bold text-brand-primary-dark">
                     ‹ 図鑑へ戻る
                 </a>
                 {!editing && (
@@ -423,19 +423,6 @@ export default function Detail({
                 <Editor photo={photo} close={() => setEditing(false)} />
             ) : (
                 <>
-                    {badges && (
-                        <div className="flex flex-wrap justify-center gap-2">
-                            {badges.map((b) => (
-                                <span
-                                    key={b}
-                                    className="inline-flex items-center gap-1.5 rounded-full bg-brand-primary-soft px-4 py-1.5 text-sm font-bold text-brand-primary-dark"
-                                >
-                                    <span aria-hidden="true">✦</span>
-                                    {b}
-                                </span>
-                            ))}
-                        </div>
-                    )}
                     <div className="flex items-center justify-center gap-3 text-center">
                         <h1
                             className={
@@ -464,7 +451,7 @@ export default function Detail({
                                         {result.english}
                                     </span>
                                     <button
-                                        className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-brand-muted hover:bg-brand-primary-soft"
+                                        className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-brand-muted hover:bg-brand-primary-soft"
                                         aria-label={result.english + 'を読み上げる'}
                                         disabled={speech.loading}
                                         aria-busy={speech.loading}
@@ -492,14 +479,14 @@ export default function Detail({
                                 </div>
                             )}
                             {speech.feedback}
-                            <p className="rounded-2xl border border-brand-primary/15 bg-brand-primary-soft p-5 text-center text-lg font-medium leading-relaxed">
+                            <p className="rounded-xl bg-brand-primary-soft px-4 py-3 text-balance text-center text-lg font-medium leading-relaxed">
                                 {result.description}
                             </p>
 
                             {result.facts.length > 0 && (
-                                <div className="mb-4 w-full rounded-2xl border border-brand-sand/35 bg-brand-cream-soft p-4">
-                                    <div className="flex items-center gap-2 mb-2">
-                                        <span className="text-lg text-brand-sand" aria-hidden="true">
+                                <div className="px-1 pb-2 pt-3">
+                                    <div className="mb-1 flex items-center gap-2">
+                                        <span className="text-lg text-brand-primary-dark" aria-hidden="true">
                                             ✦
                                         </span>
                                         <span className="font-bold text-brand-ink">もう少し知ってみよう</span>
@@ -507,7 +494,7 @@ export default function Detail({
                                     <ul className="space-y-2 text-sm leading-relaxed text-brand-muted">
                                         {result.facts.map((fact, i) => (
                                             <li key={i} className="flex items-start gap-2">
-                                                <span className="text-brand-sand" aria-hidden="true">
+                                                <span className="text-brand-primary-dark" aria-hidden="true">
                                                     •
                                                 </span>
                                                 <span>{fact}</span>
@@ -517,12 +504,11 @@ export default function Detail({
                                 </div>
                             )}
 
-                            {/* Questions - Always visible */}
                             {result.questions.length > 0 && (
-                                <div className="mb-4 w-full rounded-2xl border border-brand-line bg-white p-4">
-                                    <div className="flex items-center gap-2 mb-2">
+                                <div className="border-t border-brand-line px-1 py-3">
+                                    <div className="mb-1 flex items-center gap-2">
                                         <span
-                                            className="flex h-5 w-5 items-center justify-center rounded-full bg-brand-primary-soft text-xs font-black text-brand-primary-dark"
+                                            className="text-lg font-bold text-brand-primary-dark"
                                             aria-hidden="true"
                                         >
                                             ?
@@ -537,6 +523,19 @@ export default function Detail({
                                 </div>
                             )}
                         </>
+                    )}
+                    {badges && (
+                        <div className="flex flex-wrap justify-center gap-2">
+                            {badges.map((b) => (
+                                <span
+                                    key={b}
+                                    className="inline-flex items-center gap-1.5 rounded-full bg-brand-primary-soft px-3 py-1 text-sm font-bold text-brand-primary-dark"
+                                >
+                                    <span aria-hidden="true">✦</span>
+                                    {b}
+                                </span>
+                            ))}
+                        </div>
                     )}
                     {photo.tags.length > 0 && (
                         <div className="flex flex-wrap justify-center gap-2">

@@ -75,7 +75,7 @@ export default function Settings({ options, photos, saving, ai, section }: Props
     );
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-3">
             {(backup || data) && (
                 <a
                     href="#/settings"
@@ -89,7 +89,7 @@ export default function Settings({ options, photos, saving, ai, section }: Props
             </h1>
             {backup ? (
                 <>
-                    <section className="panel space-y-4">
+                    <section className="panel space-y-3">
                         {count > 0 && (
                             <>
                                 <p>図鑑の写真{count}枚と記録を1つのファイルにまとめます。</p>
@@ -186,7 +186,7 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                     </details>
                 </>
             ) : data ? (
-                <section className="panel space-y-5 leading-relaxed">
+                <section className="panel space-y-4 leading-relaxed">
                     <section className="space-y-2" aria-labelledby="storage-title">
                         <h2 id="storage-title" className="lens-section-title">
                             図鑑の保存先
@@ -222,7 +222,7 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                 </section>
             ) : (
                 <>
-                    <section className="lens-surface divide-y divide-brand-line px-4">
+                    <section className="divide-y divide-brand-line rounded-xl border border-brand-line bg-white px-4">
                         <label className="setting-row cursor-pointer">
                             <Icon name="pin" />
                             <span className="grow text-brand-ink">撮影場所を保存</span>
@@ -263,7 +263,7 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                         </a>
                     </section>
                     <button
-                        className="setting-row lens-surface w-full px-4 !text-red-700"
+                        className="setting-row w-full rounded-xl border border-brand-line bg-white px-4 !text-red-700"
                         disabled={busy || saving}
                         onClick={() => dialog.current?.showModal()}
                     >
@@ -275,7 +275,7 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                     <dialog
                         ref={dialog}
                         aria-labelledby="clear-title"
-                        className="device-dialog max-w-sm space-y-4 rounded-3xl bg-white p-6 text-brand-ink shadow-lift backdrop:bg-black/40"
+                        className="device-dialog max-w-sm space-y-4 rounded-2xl bg-white p-4 text-brand-ink shadow-lift backdrop:bg-black/40"
                     >
                         <h2 id="clear-title" className="lens-section-title">
                             図鑑を削除しますか？

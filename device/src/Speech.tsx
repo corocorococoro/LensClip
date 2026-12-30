@@ -136,7 +136,7 @@ export function useSpeech(english?: string) {
             <dialog
                 ref={dialog}
                 aria-labelledby="speech-title"
-                className="device-dialog max-w-sm rounded-3xl bg-white p-6 text-brand-ink shadow-lift backdrop:bg-black/40"
+                className="device-dialog max-w-sm rounded-2xl bg-white p-4 text-brand-ink shadow-lift backdrop:bg-black/40"
             >
                 <div className="overflow-y-auto overscroll-contain">
                     <h2 id="speech-title" className="lens-section-title">
@@ -146,7 +146,7 @@ export function useSpeech(english?: string) {
                         発音を聞くときに、英語名だけをGoogleのGeminiに送ります。このブラウザに保存した音声は、圏外でも聞けます。
                     </p>
                 </div>
-                <div className="mt-5 shrink-0">
+                <div className="mt-3 shrink-0">
                     <button
                         type="button"
                         className="action w-full"
