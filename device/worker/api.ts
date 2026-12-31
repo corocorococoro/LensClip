@@ -47,15 +47,18 @@ export default {
         if (req.headers.get('Origin') !== url.origin) return json({ code: 'origin' }, 403);
         if (!enabled(env, speech) || !compatible) return json({ code: 'offline' }, 503);
         if (speech && req.headers.get('X-LensClip-Speech') !== '1') return json({ code: 'consent' }, 403);
+        const correcting = req.headers.get('X-LensClip-Correction') === '1';
         const focus = req.headers.get('X-LensClip-Focus');
         if (focus !== null && !/^(?:[0-9]{1,3}|1000),(?:[0-9]{1,3}|1000)$/.test(focus))
             return json({ code: 'image' }, 422);
+        if (correcting && (speech || focus !== null)) return json({ code: 'image' }, 422);
         const length = Number(req.headers.get('Content-Length'));
         if (
-            req.headers.get('Content-Type') !== (speech ? 'text/plain' : 'image/jpeg') ||
+            req.headers.get('Content-Type') !==
+                (speech ? 'text/plain' : correcting ? 'application/octet-stream' : 'image/jpeg') ||
             !Number.isInteger(length) ||
             length <= 0 ||
-            length > (speech ? 400 : MAX_JPEG) ||
+            length > (speech ? 400 : MAX_JPEG + (correcting ? 241 : 0)) ||
             req.headers.has('Content-Encoding')
         )
             return json({ code: speech ? 'speech' : 'image' }, 422);
@@ -65,12 +68,21 @@ export default {
             if (!ip) return json({ code: 'origin' }, 403);
             if (!(await env.REQUESTS.limit({ key: ip })).success) return json({ code: 'busy' }, 429);
             let input: string | Uint8Array;
+            let correction: string | undefined;
             try {
                 const bytes = new Uint8Array(await req.arrayBuffer());
                 if (bytes.length !== length) throw new Error();
                 if (speech) {
                     input = speechName(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
                     if (!input || focus !== null) return json({ code: 'speech' }, 422);
+                } else if (correcting) {
+                    const length = bytes[0];
+                    correction = new TextDecoder('utf-8', { fatal: true })
+                        .decode(bytes.subarray(1, 1 + length))
+                        .trim();
+                    if (!correction || correction.length > 80 || /[\x00-\x1f\x7f]/.test(correction))
+                        throw new Error();
+                    input = cleanJpeg(bytes.subarray(1 + length), 1024);
                 } else input = cleanJpeg(bytes, 1024);
             } catch {
                 return json({ code: speech ? 'speech' : 'image' }, 422);
@@ -80,7 +92,13 @@ export default {
             if (!(await budget.reserve(Number(env.DAILY_LIMIT)))) return json({ code: 'limit' }, 429);
             stage = 'connection';
             if (typeof input === 'string') return await pronounce(input, env.AI_API_KEY);
-            const result = await identify(input, env, AbortSignal.timeout(45_000), focus);
+            const result = await identify(input, env, AbortSignal.timeout(45_000), focus, correction);
+            // Keep older offline clients compatible with the original strict response.
+            if (typeof result !== 'string' && !correcting && req.headers.get('X-LensClip-Cards') !== '1') {
+                delete result.alternatives;
+                delete result.lookFor;
+                delete result.caution;
+            }
             return typeof result === 'string' ? json({ code: result }, 422) : json(result);
         } catch (e) {
             const reason = e instanceof AnalysisFailure ? e.reason : stage;

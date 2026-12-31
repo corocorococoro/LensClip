@@ -120,7 +120,10 @@ test('one Gemini request with a single secret returns the subject and its positi
         const schema = generationConfig.responseSchema;
         assert.equal(schema.type, 'ARRAY');
         assert.equal(schema.maxItems, 1);
-        assert.deepEqual(schema.items.required.sort(), Object.keys(result).sort());
+        assert.deepEqual(
+            schema.items.required.sort(),
+            [...Object.keys(result), 'lookFor', 'caution', 'alternatives'].sort(),
+        );
         assert.equal(schema.items.properties.box_2d.minItems, 4);
         assert.equal(schema.items.properties.box_2d.maxItems, 4);
         assert.ok(schema.items.properties.category.enum.includes(result.category));
@@ -344,4 +347,45 @@ test('failed or malformed speech never leaks provider content and never retries'
         assert.doesNotMatch(await res.text(), /private|example.com|fixture/);
     }
     assert.equal(mock.mock.callCount(), 4);
+});
+
+test('alternative names describe one subject and are served to compatible clients only', async (t) => {
+    const { box_2d, ...other } = result;
+    const full = {
+        ...result,
+        lookFor: ['丸い形'],
+        caution: '注意',
+        alternatives: [{ ...other, name: '別の候補' }],
+    };
+    t.mock.method(globalThis, 'fetch', async () => reply([full]));
+    assert.deepEqual(await (await post()).json(), result);
+    assert.deepEqual(await (await post({}, jpeg, origin, { 'X-LensClip-Cards': '1' })).json(), full);
+    full.alternatives.push(other, other);
+    assert.equal((await post()).status, 502);
+});
+test('a correction reserves one call, keeps the supplied name and rejects invalid frames', async (t) => {
+    const name = Buffer.from('すみれ');
+    const headers = { 'X-LensClip-Correction': '1', 'Content-Type': 'application/octet-stream' };
+    const body = Buffer.concat([Buffer.from([name.length]), name, jpeg]);
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (_, opts) => {
+        const [prompt, image] = JSON.parse(opts.body).contents[0].parts;
+        assert.ok(prompt.text.includes('すみれ'));
+        assert.deepEqual(Buffer.from(image.inlineData.data, 'base64'), Buffer.from(cleanJpeg(jpeg)));
+        return reply([result]);
+    });
+    assert.equal((await post({}, Buffer.from([0]), origin, headers)).status, 422);
+    assert.equal((await post({}, body, origin, { ...headers, 'X-LensClip-Focus': '0,0' })).status, 422);
+    assert.equal((await (await post({}, body, origin, headers)).json()).name, 'すみれ');
+    assert.equal(fetchMock.mock.callCount(), 1);
+});
+test('cost metrics exclude identifiers, content and unsupported estimates', async (t) => {
+    const { estimate, recordUsage } = await import('../worker/cost.ts');
+    const day = '2026-12-31';
+    assert.equal(estimate('gemini-3.5-flash-lite', 100, 100, day), 280);
+    assert.equal(estimate('gemini-3.8-flash-tts', 100, 100, day), 950);
+    assert.equal(estimate('gemini-3.8-flash-tts', 100, 100, '2027-01-01'), 1900);
+    const warn = t.mock.method(console, 'warn', () => {});
+    recordUsage('secret-model', 'private input', 12);
+    assert.equal(warn.mock.calls[0].arguments[0].estimatedMicroUSD, null);
+    assert.doesNotMatch(JSON.stringify(warn.mock.calls[0].arguments), /private|secret/);
 });

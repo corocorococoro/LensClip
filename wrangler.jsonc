@@ -17,5 +17,6 @@
         "bindings": [{ "name": "BUDGET", "class_name": "DailyBudget" }]
     },
     "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DailyBudget"] }],
-    "observability": { "enabled": false }
+    "upload_source_maps": false,
+    "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

@@ -19,7 +19,7 @@ function cachedMode(): Mode {
 
 export function useAnalysis(consented: boolean, onError: (message: string) => void) {
     const [mode, setMode] = useState<Mode>('checking');
-    const [request, setRequest] = useState<{ photo: Photo; focus?: Focus } | 'pick'>();
+    const [request, setRequest] = useState<{ photo: Photo; focus?: Focus } | 'pick' | 'capture'>();
     const input = useRef<HTMLInputElement>(null);
     const selection = useRef<Promise<boolean>>(Promise.resolve(false));
 
@@ -83,7 +83,7 @@ export function useAnalysis(consented: boolean, onError: (message: string) => vo
         return startQueue(() => onError('調べる写真を確認できません。画面を再読み込みしてください。'));
     }, [mode, consented, onError]);
 
-    function act(target: { photo: Photo; focus?: Focus } | 'pick', accept = false) {
+    function act(target: { photo: Photo; focus?: Focus } | 'pick' | 'capture', accept = false) {
         if (available && !consented && !accept) {
             setRequest(target);
             return;
@@ -99,7 +99,14 @@ export function useAnalysis(consented: boolean, onError: (message: string) => vo
                       },
                   )
                 : Promise.resolve(available && consented);
-        if (target === 'pick') {
+        if (typeof target === 'string') {
+            if (target === 'capture') {
+                input.current?.setAttribute('capture', 'environment');
+                input.current?.removeAttribute('multiple');
+            } else {
+                input.current?.removeAttribute('capture');
+                input.current?.setAttribute('multiple', '');
+            }
             // Safari requires the picker to open within the button's click.
             selection.current = permission;
             input.current?.click();
@@ -116,11 +123,12 @@ export function useAnalysis(consented: boolean, onError: (message: string) => vo
         input,
         selection,
         pick: () => act('pick'),
+        capture: () => act('capture'),
         analyze: (photo: Photo, focus?: Focus) => act({ photo, focus }),
         consent: request && available && (
             <Consent
-                selecting={request === 'pick'}
-                cropped={request !== 'pick' && !!request.focus}
+                selecting={typeof request === 'string'}
+                cropped={typeof request !== 'string' && !!request.focus}
                 agree={() => act(request, true)}
                 cancel={() => setRequest(undefined)}
             />
@@ -128,7 +136,7 @@ export function useAnalysis(consented: boolean, onError: (message: string) => vo
     };
 }
 
-function Consent({
+export function Consent({
     selecting,
     cropped,
     agree,
@@ -172,6 +180,7 @@ function Consent({
             </div>
             <div className="mt-3 shrink-0">
                 <button
+                    type="button"
                     className="action w-full"
                     onClick={() => {
                         dialog.current?.close();
@@ -184,7 +193,7 @@ function Consent({
                           ? '同意してこの範囲を送る'
                           : '同意してこの写真を送る'}
                 </button>
-                <button className="min-h-11 w-full font-bold text-brand-muted" onClick={cancel}>
+                <button type="button" className="min-h-11 w-full font-bold text-brand-muted" onClick={cancel}>
                     やめる
                 </button>
             </div>

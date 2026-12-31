@@ -1,9 +1,22 @@
+import { Consent } from './Analysis';
+import { filterByTag, origin } from './navigation';
 import { useContext, useEffect, useRef, useState } from 'react';
 import LocationMap from '@/Components/LocationMap';
 import { useSpeech } from './Speech';
 import SubjectPhoto, { Pencil } from './SubjectPhoto';
 import { categories, category, tags } from '../shared';
-import { cancelPending, db, removePhoto, waiting, type Photo, type Focus } from './db';
+import {
+    consentVersion,
+    prefs,
+    setPreference,
+    enqueue,
+    cancelPending,
+    db,
+    removePhoto,
+    waiting,
+    type Photo,
+    type Focus,
+} from './db';
 import { Milestones, date, label, usePicture } from './ui';
 
 function reading(name: string) {
@@ -14,10 +27,13 @@ function reading(name: string) {
         .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 }
 
-function Editor({ photo, close }: { photo: Photo; close: () => void }) {
+function Editor({ photo, close, ai }: { photo: Photo; ai: boolean; close: () => void }) {
     const [error, setError] = useState('');
+    const [correct, setCorrect] = useState(false);
     const [title, setTitle] = useState(photo.title);
     const editor = useRef<HTMLFormElement>(null);
+    const regenerate = useRef<HTMLButtonElement>(null);
+    const [ask, setAsk] = useState(false);
     useEffect(() => {
         editor.current?.scrollIntoView({ block: 'start' });
     }, []);
@@ -42,34 +58,53 @@ function Editor({ photo, close }: { photo: Photo; close: () => void }) {
                 const corrected = changed && data.get('edit') === 'correct' ? photo.result : null;
                 const categoryId = next ? category.parse(next) : null;
                 try {
-                    const saved = await db.photos
-                        .where('id')
-                        .equals(photo.id)
-                        .filter(
-                            (row) =>
-                                !waiting.includes(row.phase) &&
-                                row.title === photo.title &&
-                                row.category === photo.category &&
-                                JSON.stringify(row.tags) === JSON.stringify(photo.tags) &&
-                                row.phase === photo.phase,
-                        )
-                        .modify({
-                            title,
-                            tags: corrected
-                                ? parsed.data.filter((tag) => !corrected.tags.includes(tag))
-                                : parsed.data,
-                            category: corrected && categoryId === corrected.category ? null : categoryId,
-                            ...(photo.phase === 'unidentified' && title && title !== photo.title
-                                ? {
-                                      phase: photo.result ? ('completed' as const) : ('saved' as const),
-                                      focus: undefined,
-                                  }
-                                : {}),
-                            ...(corrected
-                                ? { originalResult: corrected, result: null, phase: 'saved' as const }
-                                : {}),
-                            ...(data.has('removeGps') ? { gps: null } : {}),
-                        });
+                    const update =
+                        corrected &&
+                        ai &&
+                        (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'regenerate';
+                    if (update && (await prefs()).consentVersion !== consentVersion) {
+                        setAsk(true);
+                        return;
+                    }
+                    const saved = await db.transaction('rw', db.photos, db.settings, async () => {
+                        if (update && (await prefs()).consentVersion !== consentVersion) return 0;
+                        return db.photos
+                            .where('id')
+                            .equals(photo.id)
+                            .filter(
+                                (row) =>
+                                    (!update || (!row.blocked && row.phase !== 'blocked')) &&
+                                    !waiting.includes(row.phase) &&
+                                    JSON.stringify(row.result) === JSON.stringify(photo.result) &&
+                                    row.title === photo.title &&
+                                    row.category === photo.category &&
+                                    JSON.stringify(row.tags) === JSON.stringify(photo.tags) &&
+                                    row.phase === photo.phase,
+                            )
+                            .modify({
+                                title,
+                                correcting: update ? true : undefined,
+                                ...(update ? { attempts: 0, due: 0, focus: undefined } : {}),
+                                tags: corrected
+                                    ? parsed.data.filter((tag) => !corrected.tags.includes(tag))
+                                    : parsed.data,
+                                category: corrected && categoryId === corrected.category ? null : categoryId,
+                                ...(photo.phase === 'unidentified' && title && title !== photo.title
+                                    ? {
+                                          phase: photo.result ? ('completed' as const) : ('saved' as const),
+                                          focus: undefined,
+                                      }
+                                    : {}),
+                                ...(corrected
+                                    ? {
+                                          originalResult: corrected,
+                                          result: null,
+                                          phase: update ? ('pending' as const) : ('saved' as const),
+                                      }
+                                    : {}),
+                                ...(data.has('removeGps') ? { gps: null } : {}),
+                            });
+                    });
                     if (!saved)
                         return setError('別の画面で更新されました。編集を閉じて内容をご確認ください。');
                     close();
@@ -92,11 +127,23 @@ function Editor({ photo, close }: { photo: Photo; close: () => void }) {
                 <fieldset className="rounded-xl bg-brand-canvas p-3">
                     <legend className="sr-only">名前の変更</legend>
                     <label className="flex min-h-11 items-center gap-2">
-                        <input type="radio" required name="edit" value="spelling" />
+                        <input
+                            type="radio"
+                            required
+                            name="edit"
+                            value="spelling"
+                            onChange={() => setCorrect(false)}
+                        />
                         表記だけ直す
                     </label>
                     <label className="flex min-h-11 items-center gap-2">
-                        <input type="radio" required name="edit" value="correct" />
+                        <input
+                            type="radio"
+                            required
+                            name="edit"
+                            value="correct"
+                            onChange={() => setCorrect(true)}
+                        />
                         別のものに訂正する
                     </label>
                     <p className="note">
@@ -126,11 +173,42 @@ function Editor({ photo, close }: { photo: Photo; close: () => void }) {
             )}
             {error && <p role="alert">{error}</p>}
             <div className="flex gap-3">
-                <button className="action">保存する</button>
+                <button
+                    className={changed && correct && ai ? 'soft' : 'action'}
+                    disabled={!!changed && !title.trim()}
+                >
+                    {changed && correct && ai ? '名前だけ保存する' : '保存する'}
+                </button>
                 <button type="button" className="soft" onClick={close}>
                     キャンセル
                 </button>
             </div>
+            {changed && correct && ai && (
+                <div className="space-y-2">
+                    <p className="note">
+                        説明も直す場合は、写真と入力した名前をGoogleのGeminiに送ります。カテゴリとタグも更新されます。
+                    </p>
+                    <button className="action" value="regenerate" ref={regenerate} disabled={!title.trim()}>
+                        名前を保存して説明も更新
+                    </button>
+                </div>
+            )}
+            {ask && (
+                <Consent
+                    selecting={false}
+                    cropped={false}
+                    cancel={() => setAsk(false)}
+                    agree={async () => {
+                        setAsk(false);
+                        try {
+                            await setPreference({ consentVersion });
+                            if (regenerate.current) editor.current?.requestSubmit(regenerate.current);
+                        } catch {
+                            setError('同意を保存できなかったため、送信していません。');
+                        }
+                    }}
+                />
+            )}
         </form>
     );
 }
@@ -191,6 +269,7 @@ export default function Detail({
     online: boolean;
     analyze: (photo: Photo, focus?: Focus) => void;
 }) {
+    const back = origin();
     const badges = useContext(Milestones).get(photo.id);
     const trigger = useRef<HTMLButtonElement>(null);
     const [menuOpen, setMenuOpen] = useState(false);
@@ -199,18 +278,85 @@ export default function Detail({
         if (menuOpen) menu.current?.scrollIntoView({ block: 'nearest' });
     }, [menuOpen]);
     const url = usePicture(photo.id);
+    const [showCategories, setShowCategories] = useState(false);
+    const categoryDialog = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        if (showCategories) categoryDialog.current?.showModal();
+    }, [showCategories]);
+    async function changeCategory(next: Photo['category']) {
+        try {
+            const count = await db.photos
+                .where('id')
+                .equals(photo.id)
+                .filter((p) => !waiting.includes(p.phase) && p.category === photo.category)
+                .modify({ category: next });
+            if (!count) throw new Error();
+            categoryDialog.current?.close();
+        } catch {
+            categoryDialog.current?.close();
+            setError('カテゴリを変更できませんでした。写真を開き直してください。');
+        }
+    }
     const [editing, setEditing] = useState(false);
     const [error, setError] = useState('');
-    const speech = useSpeech(photo.result?.english);
+    const [preview, setPreview] = useState<number>();
+    const alternative = preview === undefined ? undefined : photo.result?.alternatives?.[preview];
+    const speech = useSpeech(alternative?.english ?? photo.result?.english);
+    useEffect(() => {
+        setPreview(undefined);
+    }, [photo.phase, photo.result?.name, editing]);
     const busy = waiting.includes(photo.phase);
-    const result = photo.result;
+    const result = alternative ?? photo.result;
+    async function choose() {
+        if (!photo.result || !alternative || busy || photo.blocked) return;
+        const { alternatives, box_2d, ...old } = photo.result;
+        const next = {
+            ...alternative,
+            box_2d,
+            alternatives: [
+                {
+                    ...old,
+                    name: photo.title || old.name,
+                    category: photo.category ?? old.category,
+                    tags: photo.tags,
+                },
+                ...(alternatives ?? []).filter((_, i) => i !== preview),
+            ],
+        };
+        try {
+            const count = await db.photos
+                .where('id')
+                .equals(photo.id)
+                .filter(
+                    (p) =>
+                        p.phase === photo.phase &&
+                        p.title === photo.title &&
+                        JSON.stringify(p.result) === JSON.stringify(photo.result) &&
+                        JSON.stringify(p.tags) === JSON.stringify(photo.tags) &&
+                        p.category === photo.category,
+                )
+                .modify({
+                    title: next.name,
+                    category: next.category,
+                    tags: next.tags,
+                    result: next,
+                    phase: 'completed',
+                    focus: undefined,
+                });
+            if (!count) throw new Error();
+            setPreview(undefined);
+        } catch {
+            setError('候補を保存できません。写真を開き直してください。');
+        }
+    }
     const pending = photo.phase === 'pending' || photo.phase === 'retry_wait';
     const unidentified = photo.phase === 'unidentified';
     const savedWithoutName = unidentified && !result && !photo.title;
     const retry = ['unknown', 'unavailable', 'failed'].includes(photo.phase);
     const canAnalyze = ai && !busy && !photo.blocked && photo.phase !== 'blocked';
     const [choosing, setChoosing] = useState(false);
-    const selectable = canAnalyze && !editing && (!!result || unidentified || !!photo.originalResult);
+    const selectable =
+        canAnalyze && !alternative && !editing && (!!result || unidentified || !!photo.originalResult);
     useEffect(() => {
         if (!selectable) setChoosing(false);
     }, [selectable]);
@@ -219,12 +365,13 @@ export default function Detail({
     }
     const retryFocus = retry || unidentified ? photo.focus : undefined;
     const target = retryFocus ? '同じ範囲' : '写真全体';
-    const analyzeLabel =
-        photo.phase === 'unknown'
-            ? target + 'をもう一度送る'
-            : result || retry || unidentified
-              ? target + 'を調べ直す'
-              : 'この写真を調べる';
+    const analyzeLabel = photo.correcting
+        ? '説明の更新をやり直す'
+        : photo.phase === 'unknown'
+          ? target + 'をもう一度送る'
+          : result || retry || unidentified
+            ? target + 'を調べ直す'
+            : 'この写真を調べる';
     function menuNote() {
         if (busy)
             return pending ? '送信待ちです。送信を取り消すと編集できます。' : '調べ終わると編集できます。';
@@ -236,6 +383,13 @@ export default function Detail({
     const note = menuNote();
     function send() {
         closeMenu();
+        if (photo.correcting) {
+            if (confirm('写真と訂正した名前をもう一度Geminiに送りますか？'))
+                void enqueue(photo, undefined, true).catch(() =>
+                    setError('送信できません。図鑑を開き直してください。'),
+                );
+            return;
+        }
         if (
             (photo.title || photo.category || photo.tags.length) &&
             !confirm(
@@ -256,7 +410,8 @@ export default function Detail({
             return;
         try {
             await removePhoto(photo.id);
-            location.replace('#/library');
+            if (back && back.hash !== '#/') history.back();
+            else location.replace('#/library');
         } catch {
             setError('写真を削除できませんでした。図鑑を開き直してください。');
         }
@@ -265,10 +420,19 @@ export default function Detail({
     return (
         <section className="space-y-2 [overflow-wrap:anywhere]">
             <div className="flex items-center justify-between">
-                <a href="#/library" className="inline-flex min-h-11 items-center font-bold text-brand-primary-dark">
-                    ‹ 図鑑へ戻る
+                <a
+                    href={back?.hash ?? '#/library'}
+                    onClick={(e) => {
+                        if (back) {
+                            e.preventDefault();
+                            history.back();
+                        }
+                    }}
+                    className="inline-flex min-h-11 items-center font-bold text-brand-primary-dark"
+                >
+                    ‹ {back?.label ?? '図鑑へ戻る'}
                 </a>
-                {!editing && (
+                {!editing && !alternative && (
                     <div
                         className="relative"
                         onKeyDown={(e) => {
@@ -341,11 +505,43 @@ export default function Detail({
                     </div>
                 )}
             </div>
+            {showCategories && (
+                <dialog
+                    onClose={() => setShowCategories(false)}
+                    className="device-dialog max-w-sm rounded-2xl bg-white p-4 backdrop:bg-black/40"
+                    ref={categoryDialog}
+                    aria-label="カテゴリを変更"
+                >
+                    <h2 className="lens-section-title mb-2">カテゴリを変更</h2>
+                    <div className="grid grid-cols-2 gap-2">
+                        {category.options.map((id) => (
+                            <button
+                                className="soft aria-pressed:ring-2"
+                                key={id}
+                                aria-pressed={id === photo.category}
+                                onClick={() => changeCategory(id)}
+                            >
+                                {categories[id]}
+                            </button>
+                        ))}
+                    </div>
+                    <button
+                        className="mt-2 min-h-11 w-full font-bold"
+                        onClick={() => categoryDialog.current?.close()}
+                    >
+                        キャンセル
+                    </button>
+                </dialog>
+            )}
             <SubjectPhoto
                 key={photo.phase}
                 url={url}
-                editCategory={!editing && !busy ? () => setEditing(true) : undefined}
-                photo={photo}
+                editCategory={!alternative && !editing && !busy ? () => setShowCategories(true) : undefined}
+                photo={
+                    alternative
+                        ? { ...photo, title: alternative.name, category: alternative.category }
+                        : photo
+                }
                 selectable={selectable}
                 choosing={choosing}
                 setChoosing={setChoosing}
@@ -374,7 +570,11 @@ export default function Detail({
                         role="status"
                         className="rounded-full bg-brand-primary-soft px-3 py-1 text-sm font-bold text-brand-primary-dark"
                     >
-                        {label[photo.phase]}
+                        {photo.correcting && busy
+                            ? '説明を更新しています'
+                            : photo.correcting && retry
+                              ? '名前は保存しました。説明を更新できませんでした。'
+                              : label[photo.phase]}
                     </span>
                 </div>
             )}
@@ -420,8 +620,23 @@ export default function Detail({
                     {analyzeLabel}
                 </button>
             )}
+            {!editing && retry && photo.correcting && (
+                <button
+                    className="soft"
+                    onClick={() =>
+                        void db.photos
+                            .where('id')
+                            .equals(photo.id)
+                            .filter((p) => p.phase === photo.phase && !!p.correcting)
+                            .modify({ phase: 'saved', correcting: undefined })
+                            .catch(() => setError('保存できませんでした。'))
+                    }
+                >
+                    名前だけ残す
+                </button>
+            )}
             {editing && !busy ? (
-                <Editor photo={photo} close={() => setEditing(false)} />
+                <Editor ai={canAnalyze} photo={photo} close={() => setEditing(false)} />
             ) : (
                 <>
                     <div className="flex items-center justify-center gap-3 text-center">
@@ -432,9 +647,9 @@ export default function Detail({
                                     : 'min-w-0 text-3xl font-bold tracking-[-0.035em]'
                             }
                         >
-                            {photo.title || '写真の詳細'}
+                            {alternative?.name || photo.title || '写真の詳細'}
                         </h1>
-                        {photo.title && !busy && (
+                        {photo.title && !alternative && !busy && (
                             <button
                                 aria-label="名前を直す"
                                 className="lens-icon-button h-10 w-10 shrink-0"
@@ -444,6 +659,35 @@ export default function Detail({
                             </button>
                         )}
                     </div>
+                    {!!photo.result?.alternatives?.length && !photo.blocked && !busy && !choosing && (
+                        <div className="text-center">
+                            <div className="flex flex-wrap items-center justify-center gap-2">
+                                <span className="text-sm">これかも？</span>
+                                {[photo.title, ...photo.result.alternatives.map((a) => a.name)].map(
+                                    (name, i) => (
+                                        <button
+                                            key={i}
+                                            aria-pressed={(preview ?? -1) === i - 1}
+                                            className="min-h-11 max-w-full rounded-2xl bg-white px-3 text-sm font-bold aria-pressed:bg-brand-primary aria-pressed:text-white"
+                                            onClick={() => setPreview(i === 0 ? undefined : i - 1)}
+                                        >
+                                            {name}
+                                        </button>
+                                    ),
+                                )}
+                            </div>
+                            {alternative && (
+                                <div className="mt-2 flex flex-wrap justify-center gap-2">
+                                    <button className="action" onClick={choose}>
+                                        この名前にする
+                                    </button>
+                                    <button className="soft" onClick={() => setPreview(undefined)}>
+                                        元に戻す
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    )}
                     {result && (
                         <>
                             {result.english && (
@@ -538,15 +782,32 @@ export default function Detail({
                             ))}
                         </div>
                     )}
-                    {photo.tags.length > 0 && (
+                    {!!result?.lookFor?.length && (
+                        <section className="panel">
+                            <h2 className="font-bold">見分けるポイント</h2>
+                            <ul className="list-disc pl-5">
+                                {result.lookFor.map((point, i) => (
+                                    <li key={i}>{point}</li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
+                    {result?.caution && (
+                        <section className="panel bg-brand-cream">
+                            <h2 className="font-bold">気をつけたいこと</h2>
+                            <p>{result.caution}</p>
+                        </section>
+                    )}
+                    {!alternative && photo.tags.length > 0 && (
                         <div className="flex flex-wrap justify-center gap-2">
                             {photo.tags.map((t) => (
-                                <span
+                                <button
+                                    onClick={() => filterByTag(t)}
                                     key={t}
                                     className="min-w-0 max-w-full rounded-full bg-brand-sand-soft px-3 py-1.5 text-sm font-bold [word-break:break-word]"
                                 >
                                     #{t}
-                                </span>
+                                </button>
                             ))}
                         </div>
                     )}

@@ -60,7 +60,7 @@ body:has(dialog[open]) {
 }
 
 .device-map {
-    height: 55vh;
+    height: 73dvh;
     max-height: calc(100dvh - var(--safe-top) - var(--camera-space) - 6rem);
 }
 

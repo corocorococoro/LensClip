@@ -60,15 +60,20 @@ async function processPhoto(job: Photo) {
         ).image;
         if ((await db.photos.get(job.id))?.attemptId !== job.attemptId) return;
         if (!navigator.onLine) return await finish(job, { phase: 'pending', due: 0 });
+        // One byte gives the length of the explicitly approved name (max 80 UTF-16 units).
+        const name = job.correcting ? new TextEncoder().encode(job.title) : null;
+        if (name && (!name.length || name.length > 240)) return await finish(job, { phase: 'failed' });
         sent = true;
         const response = await fetch('/api/analyze', {
             method: 'POST',
             headers: {
-                'Content-Type': 'image/jpeg',
+                'Content-Type': name ? 'application/octet-stream' : 'image/jpeg',
+                'X-LensClip-Cards': '1',
+                ...(name ? { 'X-LensClip-Correction': '1' } : {}),
                 'X-LensClip-Consent': String(consentVersion),
                 ...(job.focus ? { 'X-LensClip-Focus': localPoint(job.focus) } : {}),
             },
-            body: jpeg,
+            body: name ? new Blob([new Uint8Array([name.length]), name, jpeg]) : jpeg,
             signal: controller.signal,
             credentials: 'omit',
             redirect: 'error',
@@ -77,9 +82,14 @@ async function processPhoto(job: Photo) {
         const body = await response.json();
         if (response.ok) {
             const result = locatedAnalysis.parse(body);
+            if (job.correcting) {
+                result.name = job.title;
+                delete result.alternatives;
+            }
             if (job.focus) result.box_2d = toPhotoBox(result.box_2d, job.focus);
             return await finish(job, {
                 phase: 'completed',
+                correcting: undefined,
                 focus: undefined,
                 ...(job.result ? { originalResult: job.result } : {}),
                 result,
@@ -101,7 +111,8 @@ async function processPhoto(job: Photo) {
         }
         if (body.code === 'unsafe')
             return await finish(job, { phase: 'blocked', blocked: true, focus: undefined });
-        if (body.code === 'unidentified') return await finish(job, { phase: 'unidentified' });
+        if (body.code === 'unidentified')
+            return await finish(job, { phase: job.correcting ? 'failed' : 'unidentified' });
         if (body.code === 'offline' || body.code === 'limit')
             return await finish(job, { phase: 'unavailable' });
         return await finish(job, { phase: response.status >= 500 ? 'unknown' : 'failed' });

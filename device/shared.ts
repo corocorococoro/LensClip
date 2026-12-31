@@ -29,10 +29,10 @@ export function speechName(input: string) {
         ? name
         : '';
 }
-export const analysis = z
+export const card = z
     .object({
-        // Older backups don't include a box. Require it on every new response below.
-        box_2d: subjectBox.optional(),
+        lookFor: z.array(z.string().trim().min(1).max(150)).max(3).optional(),
+        caution: z.string().trim().max(200).optional(),
         name: z.string().trim().min(1).max(80),
         category,
         english: z.string().max(100),
@@ -42,6 +42,10 @@ export const analysis = z
         tags,
     })
     .strict();
+export const analysis = card.extend({
+    box_2d: subjectBox.optional(),
+    alternatives: z.array(card).max(2).optional(),
+});
 export const locatedAnalysis = analysis.extend({ box_2d: subjectBox });
 export const MAX_JPEG = 3 * 1024 * 1024;
 
