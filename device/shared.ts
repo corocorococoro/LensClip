@@ -31,6 +31,8 @@ export function speechName(input: string) {
 }
 export const card = z
     .object({
+        // Earlier photos and user-supplied names have no AI estimate.
+        confidence: z.number().min(0).max(1).optional(),
         lookFor: z.array(z.string().trim().min(1).max(150)).max(3).optional(),
         caution: z.string().trim().max(200).optional(),
         name: z.string().trim().min(1).max(80),
