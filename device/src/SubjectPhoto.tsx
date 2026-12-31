@@ -60,7 +60,7 @@ export default function SubjectPhoto({
     select: (focus: Focus) => void;
 }) {
     const [point, setPoint] = useState<Focus>();
-    const [ratio, setRatio] = useState<number>();
+    const [shape, setShape] = useState<'portrait' | 'other'>();
     const pending = waiting.includes(photo.phase);
     const selecting = selectable && choosing;
     const preview = selecting ? point : undefined;
@@ -82,18 +82,19 @@ export default function SubjectPhoto({
         );
     return (
         <div className="space-y-3">
-            <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-2xl border border-brand-line bg-brand-sand-soft">
-                <div
-                    className="relative overflow-hidden"
-                    style={{ width: Math.min(1, ratio ?? 1) * 100 + '%' }}
-                >
+            <div
+                className={`relative flex w-full items-center overflow-hidden rounded-2xl border border-brand-line bg-brand-sand-soft ${shape === 'portrait' ? '' : 'aspect-square'}`}
+            >
+                <div className="relative w-full shrink-0 overflow-hidden">
                     <img
                         src={url}
-                        className="block h-auto max-h-full w-full object-contain"
+                        className="block h-auto w-full"
                         alt={photo.title || '選んだ写真'}
-                        onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
+                        onLoad={({ currentTarget: img }) =>
+                            setShape(img.naturalHeight > img.naturalWidth ? 'portrait' : 'other')
+                        }
                     />
-                    {ratio !== undefined && box && !pending && (
+                    {shape && box && !pending && (
                         <RecognitionFrame box={box} selecting={selecting} />
                     )}
                     {focus && (
