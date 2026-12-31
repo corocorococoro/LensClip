@@ -258,6 +258,36 @@ function PhotoAction({
     );
 }
 
+function candidatesFor(photo: Photo) {
+    if (!photo.result) return [];
+    const { alternatives = [], selectedIndex = 0, box_2d, ...current } = photo.result;
+    const cards = [...alternatives];
+    cards.splice(selectedIndex, 0, {
+        ...current,
+        name: photo.title || current.name,
+        category: photo.category ?? current.category,
+        tags: photo.tags,
+    });
+    return cards;
+}
+
+function Confidence({ value }: { value?: number }) {
+    if (value === undefined || value <= 0) return null;
+    const percent = Math.round(value * 100) + '%';
+    const color =
+        value > 0.8
+            ? 'bg-emerald-100 text-emerald-700'
+            : value > 0.5
+              ? 'bg-amber-100 text-amber-700'
+              : 'bg-red-100 text-red-700';
+    return (
+        <span className={'shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold tabular-nums ' + color}>
+            <span className="sr-only">AIの確信度 </span>
+            {percent}
+        </span>
+    );
+}
+
 export default function Detail({
     photo,
     ai,
@@ -300,7 +330,9 @@ export default function Detail({
     const [editing, setEditing] = useState(false);
     const [error, setError] = useState('');
     const [preview, setPreview] = useState<number>();
-    const alternative = preview === undefined ? undefined : photo.result?.alternatives?.[preview];
+    const cards = candidatesFor(photo);
+    const saved = photo.result?.selectedIndex ?? 0;
+    const alternative = preview === undefined || preview === saved ? undefined : cards[preview];
     const speech = useSpeech(alternative?.english ?? photo.result?.english);
     useEffect(() => {
         setPreview(undefined);
@@ -309,19 +341,11 @@ export default function Detail({
     const result = alternative ?? photo.result;
     async function choose() {
         if (!photo.result || !alternative || busy || photo.blocked) return;
-        const { alternatives, box_2d, ...old } = photo.result;
         const next = {
             ...alternative,
-            box_2d,
-            alternatives: [
-                {
-                    ...old,
-                    name: photo.title || old.name,
-                    category: photo.category ?? old.category,
-                    tags: photo.tags,
-                },
-                ...(alternatives ?? []).filter((_, i) => i !== preview),
-            ],
+            box_2d: photo.result.box_2d,
+            selectedIndex: preview,
+            alternatives: cards.filter((_, index) => index !== preview),
         };
         try {
             const count = await db.photos
@@ -658,36 +682,8 @@ export default function Detail({
                                 <Pencil />
                             </button>
                         )}
+                        {!busy && !photo.blocked && <Confidence value={result?.confidence} />}
                     </div>
-                    {!!photo.result?.alternatives?.length && !photo.blocked && !busy && !choosing && (
-                        <div className="text-center">
-                            <div className="flex flex-wrap items-center justify-center gap-2">
-                                <span className="text-sm">これかも？</span>
-                                {[photo.title, ...photo.result.alternatives.map((a) => a.name)].map(
-                                    (name, i) => (
-                                        <button
-                                            key={i}
-                                            aria-pressed={(preview ?? -1) === i - 1}
-                                            className="min-h-11 max-w-full rounded-2xl bg-white px-3 text-sm font-bold aria-pressed:bg-brand-primary aria-pressed:text-white"
-                                            onClick={() => setPreview(i === 0 ? undefined : i - 1)}
-                                        >
-                                            {name}
-                                        </button>
-                                    ),
-                                )}
-                            </div>
-                            {alternative && (
-                                <div className="mt-2 flex flex-wrap justify-center gap-2">
-                                    <button className="action" onClick={choose}>
-                                        この名前にする
-                                    </button>
-                                    <button className="soft" onClick={() => setPreview(undefined)}>
-                                        元に戻す
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    )}
                     {result && (
                         <>
                             {result.english && (
@@ -724,6 +720,49 @@ export default function Detail({
                                 </div>
                             )}
                             {speech.feedback}
+                            {cards.length > 1 && !photo.blocked && !busy && !choosing && (
+                                <section
+                                    aria-label="これかも？"
+                                    className="rounded-2xl border border-brand-line bg-brand-cream-soft p-3"
+                                >
+                                    <h2 className="mb-2 flex items-center gap-2 font-bold text-brand-ink">
+                                        <span
+                                            className="grid h-6 w-6 place-items-center rounded-full bg-brand-cream text-xs font-black"
+                                            aria-hidden="true"
+                                        >
+                                            ?
+                                        </span>
+                                        これかも？
+                                    </h2>
+                                    <div className="scrollbar-hide flex gap-2 overflow-x-auto">
+                                        {cards.map((card, i) => (
+                                            <button
+                                                key={i}
+                                                aria-pressed={(preview ?? saved) === i}
+                                                className="min-h-11 max-w-full shrink-0 rounded-full border border-brand-line bg-white px-4 py-2 text-sm font-medium [overflow-wrap:anywhere] aria-pressed:border-brand-primary aria-pressed:bg-brand-primary aria-pressed:text-white"
+                                                onClick={() => setPreview(i === saved ? undefined : i)}
+                                            >
+                                                {card.name}
+                                                {card.confidence !== undefined && (
+                                                    <span className="ml-1 text-xs tabular-nums">
+                                                        {Math.round(card.confidence * 100)}%
+                                                    </span>
+                                                )}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    {alternative && (
+                                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                            <p className="text-xs text-brand-muted">
+                                                この名前で図鑑に残しますか？
+                                            </p>
+                                            <button className="action" onClick={choose}>
+                                                この名前にする
+                                            </button>
+                                        </div>
+                                    )}
+                                </section>
+                            )}
                             <p className="rounded-xl bg-brand-primary-soft px-4 py-3 text-balance text-center text-lg font-medium leading-relaxed">
                                 {result.description}
                             </p>

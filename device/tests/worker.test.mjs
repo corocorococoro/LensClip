@@ -122,7 +122,7 @@ test('one Gemini request with a single secret returns the subject and its positi
         assert.equal(schema.maxItems, 1);
         assert.deepEqual(
             schema.items.required.sort(),
-            [...Object.keys(result), 'lookFor', 'caution', 'alternatives'].sort(),
+            [...Object.keys(result), 'lookFor', 'caution', 'alternatives', 'confidence'].sort(),
         );
         assert.equal(schema.items.properties.box_2d.minItems, 4);
         assert.equal(schema.items.properties.box_2d.maxItems, 4);
@@ -363,6 +363,40 @@ test('alternative names describe one subject and are served to compatible client
     full.alternatives.push(other, other);
     assert.equal((await post()).status, 502);
 });
+test('rank up to three cards by confidence without changing the target or leaking scores to cached clients', async (t) => {
+    const { box_2d, ...card } = result;
+    const best = { ...card, name: 'ナナホシテントウ', confidence: 0.82, description: '七つのほし' };
+    const last = { ...card, name: 'ナミテントウ', confidence: 0.08 };
+    const full = { ...result, confidence: 0.1, alternatives: [last, best] };
+    const mock = t.mock.method(globalThis, 'fetch', async (_, opts) => {
+        const { contents, generationConfig } = JSON.parse(opts.body);
+        const schema = generationConfig.responseSchema.items.properties;
+        assert.match(contents[0].parts[0].text, /最大3つ、確信度の高い順/);
+        assert.equal(schema.alternatives.maxItems, 2);
+        assert.ok(schema.alternatives.items.required.includes('confidence'));
+        assert.deepEqual(schema.confidence, { type: 'NUMBER', minimum: 0, maximum: 1 });
+        return reply([full]);
+    });
+    const read = async (v) => (await post({}, jpeg, origin, { 'X-LensClip-Cards': v })).json();
+    assert.deepEqual(await read('2'), {
+        ...best,
+        box_2d,
+        alternatives: [{ ...card, confidence: 0.1 }, last],
+    });
+    assert.equal(mock.mock.callCount(), 1);
+    const old = await read('1');
+    assert.equal(old.alternatives.length, 2);
+    assert.ok(!JSON.stringify(old).includes('confidence'));
+    const oldest = await read('');
+    assert.equal(oldest.name, best.name);
+    assert.ok(!('confidence' in oldest || 'alternatives' in oldest));
+    full.alternatives = [{ ...best, name: result.name }, last];
+    assert.deepEqual((await read('2')).alternatives, [last]);
+    for (const confidence of [-0.1, 1.01, '90%', null]) {
+        full.alternatives = [{ ...last, confidence }];
+        assert.deepEqual(await read('2'), { code: 'unconfirmed', reason: 'output' });
+    }
+});
 test('a correction reserves one call, keeps the supplied name and rejects invalid frames', async (t) => {
     const name = Buffer.from('すみれ');
     const headers = { 'X-LensClip-Correction': '1', 'Content-Type': 'application/octet-stream' };
@@ -370,12 +404,16 @@ test('a correction reserves one call, keeps the supplied name and rejects invali
     const fetchMock = t.mock.method(globalThis, 'fetch', async (_, opts) => {
         const [prompt, image] = JSON.parse(opts.body).contents[0].parts;
         assert.ok(prompt.text.includes('すみれ'));
+        const shape = JSON.parse(opts.body).generationConfig.responseSchema.items.properties;
+        assert.ok(!('confidence' in shape || 'alternatives' in shape));
         assert.deepEqual(Buffer.from(image.inlineData.data, 'base64'), Buffer.from(cleanJpeg(jpeg)));
-        return reply([result]);
+        return reply([{ ...result, confidence: 0.9 }]);
     });
     assert.equal((await post({}, Buffer.from([0]), origin, headers)).status, 422);
     assert.equal((await post({}, body, origin, { ...headers, 'X-LensClip-Focus': '0,0' })).status, 422);
-    assert.equal((await (await post({}, body, origin, headers)).json()).name, 'すみれ');
+    const corrected = await (await post({}, body, origin, { ...headers, 'X-LensClip-Cards': '2' })).json();
+    assert.equal(corrected.name, 'すみれ');
+    assert.ok(!('confidence' in corrected));
     assert.equal(fetchMock.mock.callCount(), 1);
 });
 test('cost metrics exclude identifiers, content and unsupported estimates', async (t) => {

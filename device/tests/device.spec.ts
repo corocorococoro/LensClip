@@ -60,6 +60,7 @@ async function enable(page: Page, reply: () => Promise<{ status: number; data: u
             if (
                 init?.method !== 'POST' ||
                 new Headers(init.headers).get('X-LensClip-Consent') !== '2' ||
+                new Headers(init.headers).get('X-LensClip-Cards') !== '2' ||
                 new Headers(init.headers).get('Content-Type') !== 'image/jpeg' ||
                 !(init.body instanceof ArrayBuffer) ||
                 new DataView(init.body).getUint16(0) !== 0xffd8
@@ -1396,7 +1397,25 @@ test('return to filtered results, add while filtered and follow a detail tag', a
     await expect(page.getByText('#なつ')).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('compare alternatives locally and explicitly regenerate from a corrected name', async ({ page }) => {
+test('one estimate is shown beside the name, with no selector or invented score for older records', async ({
+    page,
+}) => {
+    let n = 0;
+    await enable(page, async () => ({
+        status: 200,
+        data: ++n === 1 ? { ...answer, confidence: 0.826, alternatives: [] } : { ...answer, name: 'きく' },
+    }));
+    await upload(page, true);
+    await expect(page.getByText('AIの確信度 83%')).toBeVisible();
+    await expect(page.getByText('これかも？')).toHaveCount(0);
+    await upload(page);
+    await expect(page.getByRole('heading', { name: 'きく' })).toBeVisible();
+    await expect(page.getByText(/AIの確信度|これかも？/)).toHaveCount(0);
+});
+
+test('compare alternatives locally and explicitly regenerate from a corrected name', async ({
+    page,
+}, info) => {
     const { box_2d, ...card } = answer;
     let calls = 0;
     await enable(page, async () => ({
@@ -1405,20 +1424,36 @@ test('compare alternatives locally and explicitly regenerate from a corrected na
             ++calls === 1
                 ? {
                       ...answer,
+                      confidence: 0.78,
                       alternatives: [
                           {
                               ...card,
                               name: 'あさがお',
+                              confidence: 0.15,
                               english: 'morning glory',
                               lookFor: ['つるが伸びるよ'],
                               caution: '口に入れないでください。',
                           },
+                          { ...card, name: 'ひるがお', confidence: 0.07 },
                       ],
                   }
-                : { ...answer, english: 'violet', description: 'むらさきの花だよ。' },
+                : { ...answer, confidence: 0.9, english: 'violet', description: 'むらさきの花だよ。' },
     }));
     await upload(page, true);
-    await page.getByRole('button', { name: 'あさがお' }).click();
+    const selector = page.getByRole('region', { name: 'これかも？' });
+    const options = selector.locator('button[aria-pressed]');
+    const labels = [/ひまわり.*78%/, /あさがお.*15%/, /ひるがお.*7%/];
+    await expect(options).toHaveText(labels);
+    await expect(page.getByText('AIの確信度 78%')).toBeVisible();
+    await expect(page.getByText('この名前にする')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('confidence.png'), scale: 'css' });
+    await options.nth(2).click();
+    await expect(page.getByText('AIの確信度 7%')).toBeVisible();
+    await options.first().click();
+    await expect(page.getByText('この名前にする')).toHaveCount(0);
+    await options.nth(1).click();
+    await expect(page.getByText('AIの確信度 15%')).toBeVisible();
+    await expect(page.getByText('この名前で図鑑に残しますか？')).toBeVisible();
     await expect(page.getByText('つるが伸びるよ')).toBeVisible();
     await expect(page.getByText('気をつけたいこと')).toBeVisible();
     await page.getByText('この名前にする').click();
@@ -1426,6 +1461,9 @@ test('compare alternatives locally and explicitly regenerate from a corrected na
     await expect(page.getByRole('heading', { name: 'あさがお' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'あさがお' })).toBeVisible();
+    await expect(page.getByText('AIの確信度 15%')).toBeVisible();
+    await expect(options).toHaveText(labels);
+    await expect(options.nth(1)).toHaveAttribute('aria-pressed', 'true');
     expect(calls).toBe(1);
     await edit(page);
     await page.getByLabel('名前', { exact: true }).fill('すみれ');
@@ -1433,6 +1471,7 @@ test('compare alternatives locally and explicitly regenerate from a corrected na
     await page.getByText('名前を保存して説明も更新').click();
     await expect(page.getByText('むらさきの花だよ。')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'すみれ' })).toBeVisible();
+    await expect(page.getByText(/AIの確信度|これかも？/)).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).correction)).toBe('すみれ');
     expect(calls).toBe(2);
 });

@@ -68,7 +68,7 @@ async function processPhoto(job: Photo) {
             method: 'POST',
             headers: {
                 'Content-Type': name ? 'application/octet-stream' : 'image/jpeg',
-                'X-LensClip-Cards': '1',
+                'X-LensClip-Cards': '2',
                 ...(name ? { 'X-LensClip-Correction': '1' } : {}),
                 'X-LensClip-Consent': String(consentVersion),
                 ...(job.focus ? { 'X-LensClip-Focus': localPoint(job.focus) } : {}),
@@ -85,6 +85,7 @@ async function processPhoto(job: Photo) {
             if (job.correcting) {
                 result.name = job.title;
                 delete result.alternatives;
+                delete result.confidence;
             }
             if (job.focus) result.box_2d = toPhotoBox(result.box_2d, job.focus);
             return await finish(job, {

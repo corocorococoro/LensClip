@@ -94,10 +94,17 @@ export default {
             if (typeof input === 'string') return await pronounce(input, env.AI_API_KEY);
             const result = await identify(input, env, AbortSignal.timeout(45_000), focus, correction);
             // Keep older offline clients compatible with the original strict response.
-            if (typeof result !== 'string' && !correcting && req.headers.get('X-LensClip-Cards') !== '1') {
-                delete result.alternatives;
-                delete result.lookFor;
-                delete result.caution;
+            if (typeof result !== 'string') {
+                const cards = req.headers.get('X-LensClip-Cards');
+                if (cards !== '2') {
+                    delete result.confidence;
+                    for (const card of result.alternatives ?? []) delete card.confidence;
+                    if (!correcting && cards !== '1') {
+                        delete result.alternatives;
+                        delete result.lookFor;
+                        delete result.caution;
+                    }
+                }
             }
             return typeof result === 'string' ? json({ code: result }, 422) : json(result);
         } catch (e) {

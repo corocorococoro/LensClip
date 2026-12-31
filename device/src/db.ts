@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { analysis, category, tags, consentVersion } from '../shared';
 import { prepare } from './images';
 
+// The current answer stays at the top level for the library and quiz.
+// Remember its position so picking a card never rearranges the candidate row.
+const savedAnalysis = analysis.extend({ selectedIndex: z.number().int().min(0).max(2).optional() });
 export const recordSchema = z.object({
     id: z.uuid(),
     created: z.number().int().nonnegative().max(8640000000000000),
@@ -12,9 +15,9 @@ export const recordSchema = z.object({
     gps: z
         .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })
         .nullable(),
-    result: analysis.nullable(),
+    result: savedAnalysis.nullable(),
     // A corrected subject must not inherit the previous subject's facts.
-    originalResult: analysis.optional(),
+    originalResult: savedAnalysis.optional(),
     blocked: z.literal(true).optional(),
     achievement: z
         .object({
