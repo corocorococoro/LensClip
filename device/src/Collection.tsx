@@ -583,7 +583,12 @@ export function Quiz({ photos }: { photos: Photo[] }) {
     const options = Array.from(new Set(eligible.map((p) => p.category).filter((id) => id !== null)));
     const [flipped, setFlipped] = useState(false);
     const [round, setRound] = useState(() => draw(eligible));
-    const questions = round.filter((q) => eligible.some((p) => p.id === q.id && p.title === q.title));
+    // Keep the draw stable while using the latest saved answer, even when a
+    // correction finishes just after entering the quiz.
+    const questions = round.flatMap((q) => {
+        const saved = eligible.find((p) => p.id === q.id && (!filter || p.category === filter));
+        return saved ? [saved] : [];
+    });
     function start(id: string) {
         setFilter(id);
         setRound(draw(id ? eligible.filter((p) => p.category === id) : eligible, round[0]));

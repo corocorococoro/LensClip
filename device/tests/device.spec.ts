@@ -1422,6 +1422,8 @@ test('compare alternatives locally and explicitly regenerate from a corrected na
     await expect(page.getByText('つるが伸びるよ')).toBeVisible();
     await expect(page.getByText('気をつけたいこと')).toBeVisible();
     await page.getByText('この名前にする').click();
+    await expect(page.getByText('この名前にする')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'あさがお' })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'あさがお' })).toBeVisible();
     expect(calls).toBe(1);

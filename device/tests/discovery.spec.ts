@@ -112,6 +112,7 @@ test('photo pins, category picker, scroll recovery and fixed milestones survive 
     await page.locator('.leaflet-popup a[href^="#/photo/"]').click();
     await page.getByRole('button', { name: 'しょくぶつ' }).click();
     await page.getByRole('dialog').getByText('むし').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'むし' })).toBeVisible();
     await page.getByText('図鑑へ戻る').click();
     await expect(pin).toBeVisible();
