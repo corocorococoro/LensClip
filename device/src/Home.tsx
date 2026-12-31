@@ -1,5 +1,6 @@
+import { LegalLinks } from './Legal';
 import { useEffect, useState } from 'react';
-import { canQuiz, type Photo } from './db';
+import { finished, waiting, canQuiz, type Photo } from './db';
 import { Thumbnail, date, Grid, month } from './ui';
 
 function CameraIcon() {
@@ -75,12 +76,46 @@ function SafariTransfer({ empty }: { empty: boolean }) {
     );
 }
 
+function memory(ready: Photo[]) {
+    const today = new Date();
+    const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+    const past = ready.filter((p) => day(today) - day(new Date(p.created)) >= 14);
+    const near = (months: number) => {
+        const target = new Date(today.getFullYear(), today.getMonth() - months, 1);
+        target.setDate(
+            Math.min(today.getDate(), new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()),
+        );
+        return past.find((p) => Math.abs(day(new Date(p.created)) - day(target)) <= 3);
+    };
+    const season = (d: Date) => Math.floor(((d.getMonth() + 1) % 12) / 3);
+    const last = ready.find((p) => p.gps);
+    const choices: [string, Photo | undefined][] = [
+        ['1年前の今ごろ', near(12)],
+        ['1か月前の発見', near(1)],
+        ['同じ季節の発見', past.find((p) => season(new Date(p.created)) === season(today))],
+        [
+            'この場所の近くの発見',
+            past.find(
+                (p) =>
+                    p.gps &&
+                    last?.gps &&
+                    p.id !== last.id &&
+                    Math.abs(p.gps.longitude - last.gps.longitude) <= 0.005 &&
+                    Math.abs(p.gps.latitude - last.gps.latitude) <= 0.005,
+            ),
+        ],
+        ['最初の発見', past.at(-1)],
+    ];
+    return choices.find(([, photo]) => photo) ?? [];
+}
 export default function Home({
+    capture,
     photos,
     pick,
     activeCount,
 }: {
     photos: Photo[];
+    capture?: () => void;
     pick: () => void;
     activeCount: number;
 }) {
@@ -89,11 +124,16 @@ export default function Home({
         total: photos.length,
         today: photos.filter((p) => date(p.created) === today).length,
     };
-    const lookback = photos.find((p) => Date.now() - p.created >= 7 * 86400000);
-    const latest = photos.length ? month(photos[0].created) : '';
-    const issue = photos.filter((p) => month(p.created) === latest);
 
-    const discoveries = photos.slice(0, 3);
+    const ready = photos.filter(finished);
+    const [memoryLabel, lookback] = memory(ready);
+    const latest = ready.length ? month(ready[0].created) : '';
+    const issue = ready.filter((p) => month(p.created) === latest);
+
+    const discoveries = [
+        ...photos.filter((p) => waiting.includes(p.phase)),
+        ...photos.filter((p) => !waiting.includes(p.phase)),
+    ].slice(0, 3);
     const quizAvailable = photos.some(canQuiz);
     const magazine = issue.length ? { label: latest, count: issue.length } : null;
     return (
@@ -123,12 +163,19 @@ export default function Home({
                 <CameraIcon />
                 <span>
                     <span className="block text-lg font-bold">写真を撮る・選ぶ</span>
-                    {stats.total === 0 && (
-                        <span className="block text-sm">アルバムの写真も選べます</span>
-                    )}
+                    {stats.total === 0 && <span className="block text-sm">アルバムの写真も選べます</span>}
                 </span>
             </button>
+            {capture && (
+                <button
+                    className="min-h-11 w-full text-sm font-bold text-brand-primary-dark"
+                    onClick={capture}
+                >
+                    現在地を付けて撮る
+                </button>
+            )}
             <SafariTransfer empty={photos.length === 0} />
+            {!photos.length && <LegalLinks />}
             {discoveries.length > 0 && (
                 <section className="mt-4">
                     <div className="flex flex-wrap items-center justify-between gap-x-2">
@@ -159,15 +206,13 @@ export default function Home({
                         </div>
                         <div className="min-w-0 flex-1">
                             <span className="inline-flex text-xs font-bold text-brand-primary-dark">
-                                {Math.floor((Date.now() - lookback.created) / 86400000)}日前の発見
+                                {memoryLabel}
                             </span>
                             <p className="mt-0.5 truncate text-lg font-bold text-brand-ink">
                                 {lookback.title || '選んだ写真'}
                             </p>
                             {lookback.created && (
-                                <p className="mt-0.5 text-xs text-brand-muted">
-                                    {date(lookback.created)}
-                                </p>
+                                <p className="mt-0.5 text-xs text-brand-muted">{date(lookback.created)}</p>
                             )}
                         </div>
                         <Chevron />

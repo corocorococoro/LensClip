@@ -49,6 +49,14 @@ async function enable(page: Page, reply: () => Promise<{ status: number; data: u
                     enabled: new Headers(init?.headers).get('X-LensClip-Consent') === '2',
                 });
             if (input !== '/api/analyze') return original(input, init);
+            if (new Headers(init?.headers).get('X-LensClip-Correction') === '1') {
+                const bytes = new Uint8Array(await (init?.body as Blob).arrayBuffer());
+                if (new DataView(bytes.buffer).getUint16(1 + bytes[0]) !== 0xffd8)
+                    throw new Error('Missing image');
+                (window as any).correction = new TextDecoder().decode(bytes.slice(1, 1 + bytes[0]));
+                const { status, data } = await (window as any).analysisStub();
+                return Response.json(data, { status });
+            }
             if (
                 init?.method !== 'POST' ||
                 new Headers(init.headers).get('X-LensClip-Consent') !== '2' ||
@@ -102,7 +110,7 @@ test('opens without login, saves, edits, finds, quizzes and restores without dup
     await expect(page.getByText('🌟おぼえてた！')).toBeVisible();
     await expect(page.getByText('すみれ', { exact: true })).toBeVisible();
     await page.goto('/#/magazine');
-    await expect(page.getByText('すみれ')).toBeVisible();
+    await expect(page.getByText('すみれ', { exact: true })).toBeVisible();
     await settings(page);
     await page.getByRole('link', { name: 'バックアップと機種変更' }).click();
     const download = page.waitForEvent('download');
@@ -143,14 +151,16 @@ test('home screen icons are cached at the sizes declared for iOS and Android', a
         const manifest = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!;
         const { icons } = await (await fetch(manifest.href)).json();
         const entries = [...icons, { src: apple.href, purpose: 'apple', sizes: apple.sizes.value }];
-        return Promise.all(entries.map(async ({ src, sizes, purpose = 'any' }) => {
-            const response = await caches.match(src);
-            if (!response) throw new Error('Missing cached icon: ' + src);
-            const image = await createImageBitmap(await response.blob());
-            const actual = image.width + 'x' + image.height;
-            image.close();
-            return { purpose, sizes, actual };
-        }));
+        return Promise.all(
+            entries.map(async ({ src, sizes, purpose = 'any' }) => {
+                const response = await caches.match(src);
+                if (!response) throw new Error('Missing cached icon: ' + src);
+                const image = await createImageBitmap(await response.blob());
+                const actual = image.width + 'x' + image.height;
+                image.close();
+                return { purpose, sizes, actual };
+            }),
+        );
     });
     for (const icon of icons) expect(icon.actual).toBe(icon.sizes);
     expect(icons.map(({ purpose, sizes }) => purpose + ' ' + sizes)).toEqual(
@@ -343,7 +353,11 @@ test('unnamed photos have distinct accessible links and can be named from the de
     await expect(page.getByRole('button', { name: '日付' })).toBeVisible();
     // The first save opens the library. Wait for both writes before navigating.
     await expect(page.getByText('2枚', { exact: true })).toBeVisible();
-    for (const route of ['library', 'magazine', '']) {
+    await page.goto('/#/magazine');
+    await expect(page.locator('main a[href^="#/photo/"]')).toHaveCount(0);
+    await expect(page.getByText(/調べ終わった写真が月ごとに/)).toBeVisible();
+    await page.goto('/#/library');
+    for (const route of ['library', '']) {
         if (route !== 'library') await page.goto('/#/' + route);
         const cards = page.getByRole('link', { name: /名前なし、.*時.*分に追加した写真/ });
         await expect(cards).toHaveCount(2);
@@ -356,7 +370,8 @@ test('unnamed photos have distinct accessible links and can be named from the de
     await expect(page.getByText('未分類')).toHaveCount(0);
     await edit(page);
     await expect(page.getByLabel('カテゴリ').locator('option:checked')).toHaveText('未分類');
-    await page.getByText('図鑑へ戻る').click();
+    await page.getByText('ホームへ戻る').click();
+    await page.getByText('図鑑を見る').click();
     await page.getByRole('button', { name: '地図' }).click();
     await expect(page.getByText(/撮影場所を記録した写真がありません/)).toBeVisible();
     await page.locator('main').getByRole('link', { name: '設定', exact: true }).click();
@@ -418,10 +433,10 @@ test('production asks once on either entry, preserves spelling edits and retires
     await expect(page.getByText(answer.description)).not.toBeVisible();
     await page.goto('/#/quiz');
     await page.getByText('タップして答えを見る').click();
-    await expect(page.getByText('すみれ')).toBeVisible();
+    await expect(page.getByText('すみれ', { exact: true })).toBeVisible();
     await expect(page.getByText(answer.description)).toHaveCount(0);
     await page.goto('/#/magazine');
-    await expect(page.getByText('すみれ')).toBeVisible();
+    await expect(page.getByText('すみれ', { exact: true })).toBeVisible();
     await expect(page.getByText(answer.description)).toHaveCount(0);
     await page.reload();
     await upload(page);
@@ -560,7 +575,9 @@ for (const schema of [1, 2])
 test.describe('photo location', () => {
     test.use({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
 
-    test('the saved location is shown only on its photo and disappears when removed', async ({ page }, info) => {
+    test('the saved location is shown only on its photo and disappears when removed', async ({
+        page,
+    }, info) => {
         const tiles: string[] = [];
         const google: string[] = [];
         let failTiles = true;
@@ -575,8 +592,8 @@ test.describe('photo location', () => {
             return route.abort();
         });
         await enable(page, async () => ({ status: 200, data: answer }));
-        const jpeg = await page.evaluate(() =>
-            document.createElement('canvas').toDataURL('image/jpeg').split(',')[1],
+        const jpeg = await page.evaluate(
+            () => document.createElement('canvas').toDataURL('image/jpeg').split(',')[1],
         );
         // Attach a synthetic GPS EXIF segment to a decodable image.
         const located = {
@@ -611,7 +628,9 @@ test.describe('photo location', () => {
         await expect(tile).toBeVisible();
         await expect(page.getByRole('link', { name: 'OpenStreetMap' })).toBeVisible();
         expect(tiles.length).toBeGreaterThan(0);
-        expect(tiles.every((url) => /^https:\/\/tile\.openstreetmap\.org\/15\/\d+\/\d+\.png$/.test(url))).toBe(true);
+        expect(
+            tiles.every((url) => /^https:\/\/tile\.openstreetmap\.org\/15\/\d+\/\d+\.png$/.test(url)),
+        ).toBe(true);
         const box = (await link.boundingBox())!;
         expect(box.y + box.height).toBeLessThanOrEqual((await page.locator('nav button').boundingBox())!.y);
         await page.screenshot({ path: info.outputPath('photo-location.png'), scale: 'css' });
@@ -890,6 +909,8 @@ test('portrait selection is aligned to the photo and labels can be cleared befor
     page,
 }) => {
     await enable(page, async () => ({ status: 200, data: answer }));
+    // Geometry is independent of the pulse duration, which has its own animation tests.
+    await page.addStyleTag({ content: '.recognition-pulse {animation-play-state:paused!important}' });
     const data = await page.evaluate(() => {
         const c = document.createElement('canvas');
         c.width = 300;
@@ -945,7 +966,8 @@ test('an unidentified photo stays in the library without asking for a replacemen
     expect(Math.abs(added!.y - saved!.y)).toBeLessThan(10);
     await page.screenshot({ path: info.outputPath('saved-without-name.png'), scale: 'css' });
     const href = page.url();
-    await page.getByText('図鑑へ戻る').click();
+    await page.getByText('ホームへ戻る').click();
+    await page.getByText('図鑑を見る').click();
     await expect(page.locator('main img')).toHaveCount(1);
     await expect(page.getByText(/判定できませんでした|名前は分かりませんでした/)).toHaveCount(0);
     await page.locator('main img').click();
@@ -1044,7 +1066,9 @@ test.describe('photo menu on touch screens', () => {
 
 test.describe('recognition frame', () => {
     test.use({ hasTouch: true });
-    test('pulses twice on opening, toggles locally and never hides a crop preview', async ({ page }, info) => {
+    test('pulses twice on opening, toggles locally and never hides a crop preview', async ({
+        page,
+    }, info) => {
         let calls = 0;
         await enable(page, async () => {
             calls++;
@@ -1330,16 +1354,98 @@ test('Gemini pronunciation sends only on agreement and replays offline in quiz a
     await page.getByText('この図鑑を削除').click();
     await page.getByRole('button', { name: '削除する' }).click();
     await expect(page.getByText('このブラウザの図鑑と設定を削除しました。')).toBeVisible();
-    const count = await page.evaluate(() => new Promise<number>((resolve, reject) => {
-        const open = indexedDB.open('LensClip');
-        open.onerror = reject;
-        open.onsuccess = () => {
-            const db = open.result;
-            const query = db.transaction('voices').objectStore('voices').count();
-            query.onsuccess = () => resolve(query.result);
-            query.onerror = reject;
-            db.close();
-        };
-    }));
+    const count = await page.evaluate(
+        () =>
+            new Promise<number>((resolve, reject) => {
+                const open = indexedDB.open('LensClip');
+                open.onerror = reject;
+                open.onsuccess = () => {
+                    const db = open.result;
+                    const query = db.transaction('voices').objectStore('voices').count();
+                    query.onsuccess = () => resolve(query.result);
+                    query.onerror = reject;
+                    db.close();
+                };
+            }),
+    );
     expect(count).toBe(0);
+});
+
+test('return to filtered results, add while filtered and follow a detail tag', async ({ page }) => {
+    let seq = 0;
+    await enable(page, async () => ({
+        status: 200,
+        data: { ...answer, name: ++seq === 1 ? 'たんぽぽ' : 'ひまわり' },
+    }));
+    await upload(page, true);
+    await expect(page.getByRole('heading', { name: 'たんぽぽ' })).toBeVisible();
+    await page.goto('/#/library');
+    const query = page.getByLabel('図鑑を検索');
+    await query.fill('たんぽぽ');
+    await upload(page);
+    await expect(page.getByRole('heading', { name: 'ひまわり' })).toBeVisible();
+    await page.getByText('図鑑へ戻る').click();
+    await expect(query).toHaveValue('たんぽぽ');
+    await page.locator('main a[href^="#/photo/"]').click();
+    await page.getByText('#なつ').click();
+    await expect(query).toHaveValue('');
+    await expect(page.getByText('#なつ')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'カテゴリ' }).click();
+    await expect(page.getByText('#なつ')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByText('条件をクリア').click();
+    await expect(page.getByText('#なつ')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('compare alternatives locally and explicitly regenerate from a corrected name', async ({ page }) => {
+    const { box_2d, ...card } = answer;
+    let calls = 0;
+    await enable(page, async () => ({
+        status: 200,
+        data:
+            ++calls === 1
+                ? {
+                      ...answer,
+                      alternatives: [
+                          {
+                              ...card,
+                              name: 'あさがお',
+                              english: 'morning glory',
+                              lookFor: ['つるが伸びるよ'],
+                              caution: '口に入れないでください。',
+                          },
+                      ],
+                  }
+                : { ...answer, english: 'violet', description: 'むらさきの花だよ。' },
+    }));
+    await upload(page, true);
+    await page.getByRole('button', { name: 'あさがお' }).click();
+    await expect(page.getByText('つるが伸びるよ')).toBeVisible();
+    await expect(page.getByText('気をつけたいこと')).toBeVisible();
+    await page.getByText('この名前にする').click();
+    await expect(page.getByText('この名前にする')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'あさがお' })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'あさがお' })).toBeVisible();
+    expect(calls).toBe(1);
+    await edit(page);
+    await page.getByLabel('名前', { exact: true }).fill('すみれ');
+    await page.getByLabel('別のものに訂正する').check();
+    await page.getByText('名前を保存して説明も更新').click();
+    await expect(page.getByText('むらさきの花だよ。')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'すみれ' })).toBeVisible();
+    expect(await page.evaluate(() => (window as any).correction)).toBe('すみれ');
+    expect(calls).toBe(2);
+});
+
+test('failures can be found despite filters and are excluded from the magazine', async ({ page }) => {
+    await enable(page, async () => ({ status: 503, data: { code: 'offline' } }));
+    await upload(page, true);
+    await expect(page.getByText('AIは現在利用できません')).toBeVisible();
+    await page.goto('/#/library');
+    await page.getByLabel('図鑑を検索').fill('時計');
+    await page.getByText(/確認が必要な写真 1件/).click();
+    await expect(page.locator('main a[href^="#/photo/"]')).toHaveCount(1);
+    await page.goto('/#/magazine');
+    await expect(page.getByText(/調べ終わった写真が月ごとに/)).toBeVisible();
+    await expect(page.getByText('印刷・PDF保存')).toHaveCount(0);
 });

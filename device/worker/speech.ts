@@ -1,3 +1,4 @@
+import { recordUsage } from './cost.ts';
 import { AnalysisFailure, failure } from './provider.ts';
 
 // The client supplies only the transcript. Model, pronunciation and voice stay fixed here.
@@ -6,6 +7,7 @@ const voice = 'Iapetus';
 const maxWavBytes = 24_000 * 2 * 12 + 1024;
 
 type Interaction = {
+    usage?: { total_input_tokens?: number; total_tokens?: number };
     status: string;
     steps?: { type: string; content?: { type: string; mime_type?: string; data?: string }[] }[];
 };
@@ -42,6 +44,7 @@ export async function pronounce(english: string, apiKey: string) {
     });
     if (!response.ok) throw await failure(response);
     const result = await response.json<Interaction>();
+    recordUsage(speechModel, result.usage?.total_input_tokens, result.usage?.total_tokens);
     const audio = result.steps
         ?.filter((s) => s.type === 'model_output')
         .flatMap((s) => s.content ?? [])

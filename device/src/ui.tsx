@@ -29,8 +29,8 @@ export const label: Record<Phase, string> = {
 };
 export const date = (n: number) =>
     new Date(n).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' });
-export const month = (n: number) =>
-    new Date(n).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long' });
+const monthFormatter = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long' });
+export const month = (n: number) => monthFormatter.format(n);
 export function PhotoDate({ photo, position }: { photo: Photo; position?: number }) {
     if (photo.title) return <>{date(photo.created)}</>;
     const added = new Date(photo.created);
@@ -59,22 +59,15 @@ export const colors = {
 export const thresholds = [10, 50, 100, 250, 500];
 export const Milestones = createContext(new Map<string, string[]>());
 
-// Derive these from the current collection, including restored records, without writing to IndexedDB.
 export function milestones(photos: Photo[]) {
     const badges = new Map<string, string[]>();
-    const seen = new Set<Photo['category']>();
-    let count = 0;
-    for (let i = photos.length - 1; i >= 0; i--) {
-        const p = photos[i];
-        if (!p.title || (!p.result && p.phase !== 'saved')) continue;
-        count++;
-        const labels = [];
-        if (count === 1) labels.push('図鑑の最初の1枚');
-        if (thresholds.includes(count)) labels.push(count + '件目の発見');
-        if (p.category && !seen.has(p.category)) {
-            if (count > 1) labels.push('はじめての' + categories[p.category]);
-            seen.add(p.category);
-        }
+    for (const p of photos) {
+        if (!p.achievement) continue;
+        const { number, first } = p.achievement,
+            labels: string[] = [];
+        if (number === 1) labels.push('図鑑の最初の1枚');
+        if (thresholds.includes(number)) labels.push(number + '件目の発見');
+        if (first && number > 1) labels.push('はじめての' + categories[p.category ?? first]);
         if (labels.length) badges.set(p.id, labels);
     }
     return badges;

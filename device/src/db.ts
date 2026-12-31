@@ -16,6 +16,12 @@ export const recordSchema = z.object({
     // A corrected subject must not inherit the previous subject's facts.
     originalResult: analysis.optional(),
     blocked: z.literal(true).optional(),
+    achievement: z
+        .object({
+            number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+            first: category.nullable(),
+        })
+        .optional(),
 });
 export type RecordData = z.infer<typeof recordSchema>;
 export type Phase =
@@ -36,8 +42,15 @@ export type Photo = RecordData & {
     attemptId?: string;
     // Pending selection is not part of the backup or of a finished result.
     focus?: Focus;
+    correcting?: boolean;
 };
-export type Settings = { id: 'device'; gps: boolean; consentVersion?: number; speechConsent?: boolean };
+export type Settings = {
+    id: 'device';
+    gps: boolean;
+    consentVersion?: number;
+    speechConsent?: boolean;
+    progress?: { total: number; seen: Photo['category'][] };
+};
 export const defaults: Settings = { id: 'device', gps: false };
 export { consentVersion };
 export type Focus = { x: number; y: number };
@@ -85,9 +98,24 @@ class Collection extends Dexie {
 export const db = new Collection();
 export const prefs = async () => (await db.settings.get('device')) ?? defaults;
 
-export async function addPhoto(file: File, analyze: boolean) {
+export async function addPhoto(file: File, analyze: boolean, capture = false) {
     const options = await prefs();
     const { image, thumb, gps } = await prepare(file, options.gps);
+    const here =
+        capture && options.gps && !gps
+            ? await new Promise<Photo['gps']>((resolve) => {
+                  if (!navigator.geolocation) return resolve(null);
+                  try {
+                      navigator.geolocation.getCurrentPosition(
+                          ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }),
+                          () => resolve(null),
+                          { timeout: 5000, maximumAge: 0 },
+                      );
+                  } catch {
+                      resolve(null);
+                  }
+              })
+            : null;
     const id = crypto.randomUUID();
     await db.transaction('rw', db.photos, db.images, db.thumbs, db.settings, async () => {
         const current = await prefs();
@@ -98,7 +126,7 @@ export async function addPhoto(file: File, analyze: boolean) {
             tags: [],
             category: null,
             result: null,
-            gps: current.gps ? gps : null,
+            gps: current.gps ? (gps ?? here) : null,
             phase: analyze && current.consentVersion === consentVersion ? 'pending' : 'saved',
             attempts: 0,
             due: 0,
@@ -107,7 +135,7 @@ export async function addPhoto(file: File, analyze: boolean) {
         await db.thumbs.add({ id, bytes: thumb });
     });
     protectStorage();
-    return id;
+    return { id, missingLocation: capture && !gps && !here };
 }
 
 export function removePhoto(id: string) {
@@ -124,7 +152,9 @@ export function clearAll() {
 }
 
 export const waiting: Phase[] = ['pending', 'retry_wait', 'processing'];
-export const canQuiz = (p: Photo) => Boolean(p.title.trim()) && !waiting.includes(p.phase) && !p.blocked;
+export const finished = (p: Photo) =>
+    !!p.title.trim() && !p.blocked && (p.phase === 'saved' || p.phase === 'completed');
+export const canQuiz = finished;
 
 let requested = false;
 export function protectStorage() {
@@ -142,7 +172,7 @@ export function setPreference(
     return db.transaction('rw', db.settings, async () => db.settings.put({ ...(await prefs()), ...change }));
 }
 
-export function enqueue(selected: Photo, focus?: Focus) {
+export function enqueue(selected: Photo, focus?: Focus, correcting = false) {
     return db.transaction('rw', db.settings, db.photos, async () => {
         const photo = await db.photos.get(selected.id);
         if (
@@ -157,7 +187,7 @@ export function enqueue(selected: Photo, focus?: Focus) {
             JSON.stringify(photo.tags) !== JSON.stringify(selected.tags)
         )
             throw new Error('Record changed');
-        await db.photos.update(photo.id, { phase: 'pending', attempts: 0, due: 0, focus });
+        await db.photos.update(photo.id, { phase: 'pending', attempts: 0, due: 0, focus, correcting });
     });
 }
 
@@ -171,5 +201,31 @@ export function cancelPending(id: string) {
             p.due = 0;
             p.attempts = 0;
             delete p.focus;
+            delete p.correcting;
         });
+}
+
+// Backfill existing discoveries once in creation order. Serialized across tabs.
+// Keep the high-water mark even when an earlier photo is deleted.
+export function awardDiscoveries() {
+    return db.transaction('rw', db.photos, db.settings, async () => {
+        const settings = await prefs();
+        const progress = settings.progress ?? { total: 0, seen: [] };
+        const seen = new Set(progress.seen);
+        const records = await db.photos.orderBy('created').toArray();
+        let total = progress.total;
+        for (const p of records)
+            if (p.achievement) {
+                total = Math.max(total, p.achievement.number);
+                if (p.achievement.first) seen.add(p.achievement.first);
+            }
+        for (const p of records) {
+            if (p.achievement || !finished(p)) continue;
+            const first = p.category && !seen.has(p.category) ? p.category : null;
+            if (first) seen.add(first);
+            await db.photos.update(p.id, { achievement: { number: ++total, first } });
+        }
+        if (total !== progress.total || seen.size !== progress.seen.length)
+            await db.settings.put({ ...settings, progress: { total, seen: [...seen] } });
+    });
 }

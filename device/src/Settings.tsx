@@ -1,3 +1,5 @@
+import { forgetPlaces } from './navigation';
+import { LegalLinks } from './Legal';
 import { useRef, useState } from 'react';
 import { clearAll, setPreference, waiting, type Photo, type Settings as Preferences } from './db';
 
@@ -28,9 +30,16 @@ function Icon({ name }: { name: keyof typeof paths }) {
     );
 }
 
-type Props = { options: Preferences; photos: Photo[]; saving: boolean; ai: boolean; section?: string };
+type Props = {
+    onClear: () => void;
+    options: Preferences;
+    photos: Photo[];
+    saving: boolean;
+    ai: boolean;
+    section?: string;
+};
 
-export default function Settings({ options, photos, saving, ai, section }: Props) {
+export default function Settings({ options, photos, saving, ai, section, onClear }: Props) {
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
     const [error, setError] = useState('');
@@ -203,10 +212,11 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                     <div className="space-y-2">
                         <h2 className="lens-section-title">撮影場所</h2>
                         <p>
-                            「撮影場所を保存」をオンにした後で追加する写真が対象です。オフにしても、すでに記録した場所は残ります。
+                            オンにすると、追加する写真に記録された撮影場所を保存します。ホームで「現在地を付けて撮る」を選ぶと、写真に場所がないときは現在地を使います。オフにしても、すでに記録した場所は残ります。
                         </p>
                         <p>
-                            地図を表示すると、OpenStreetMapから周辺の地図を取得します。「Google マップでひらく」を押すと、撮影場所をGoogleに送ります。
+                            地図を表示すると、OpenStreetMapから周辺の地図を取得します。「Google
+                            マップでひらく」を押すと、撮影場所をGoogleに送ります。
                         </p>
                         <p>場所を消すには、写真の「…」から「記録を編集」を開きます。</p>
                     </div>
@@ -219,7 +229,10 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                             <p>
                                 圏外で追加した写真は、次にオンラインでアプリを開いたときに送ります。送信前なら写真の画面で取り消せます。
                             </p>
-                            <p>英語の発音を聞くときは、音声が保存されていない英語名だけをGeminiに送ります。</p>
+                            <p>訂正した名前で説明を更新するときは、写真と入力した名前を送ります。</p>
+                            <p>
+                                英語の発音を聞くときは、音声が保存されていない英語名だけをGeminiに送ります。
+                            </p>
                         </div>
                     )}
                 </section>
@@ -275,6 +288,7 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                         <Icon name="next" />
                     </button>
                     {feedback}
+                    <LegalLinks />
                     <p className="select-text pt-2 text-center text-xs tabular-nums text-brand-muted">
                         バージョン {import.meta.env.VITE_APP_VERSION}
                     </p>
@@ -304,6 +318,8 @@ export default function Settings({ options, photos, saving, ai, section }: Props
                                         '図鑑を削除できませんでした。画面を開き直してください。',
                                         async () => {
                                             await clearAll();
+                                            forgetPlaces();
+                                            onClear();
                                             return 'このブラウザの図鑑と設定を削除しました。';
                                         },
                                     );
