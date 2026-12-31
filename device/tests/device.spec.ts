@@ -906,45 +906,63 @@ test('mobile discovery grid and detail preserve photo, badge and name positions'
     await page.screenshot({ path: info.outputPath('home-mobile.png'), scale: 'css' });
 });
 
-test('portrait selection is aligned to the photo and labels can be cleared before choosing a corner', async ({
-    page,
-}) => {
-    await enable(page, async () => ({ status: 200, data: answer }));
-    // Geometry is independent of the pulse duration, which has its own animation tests.
-    await page.addStyleTag({ content: '.recognition-pulse {animation-play-state:paused!important}' });
-    const data = await page.evaluate(() => {
-        const c = document.createElement('canvas');
-        c.width = 300;
-        c.height = 600;
-        const ctx = c.getContext('2d')!;
-        ctx.fillStyle = 'green';
-        ctx.fillRect(0, 0, 300, 600);
-        return c.toDataURL().split(',')[1];
+for (const height of [400, 600]) {
+    test(`portrait selection fills the available width without cropping (300×${height})`, async ({
+        page,
+    }, info) => {
+        await enable(page, async () => ({ status: 200, data: answer }));
+        // Geometry is independent of the pulse duration, which has its own animation tests.
+        await page.addStyleTag({ content: '.recognition-pulse {animation-play-state:paused!important}' });
+        const data = await page.evaluate((h) => {
+            const c = document.createElement('canvas');
+            c.width = 300;
+            c.height = h;
+            const ctx = c.getContext('2d')!;
+            ctx.fillStyle = 'green';
+            ctx.fillRect(0, 0, 300, h);
+            return c.toDataURL().split(',')[1];
+        }, height);
+        const picker = page.waitForEvent('filechooser');
+        await camera(page).click();
+        await page.getByRole('button', { name: '同意して写真を選ぶ' }).click();
+        await (await picker).setFiles({ ...photo, buffer: Buffer.from(data, 'base64') });
+        await expect(page.getByRole('heading', { name: answer.name })).toBeVisible();
+        const target = page.getByRole('button', { name: '写真の中で調べたいものを選ぶ' });
+        await expect(frameToggle(page)).toBeVisible();
+        await expect
+            .poll(async () => {
+                const r = (await frameToggle(page).boundingBox())!;
+                return Math.abs((r.width * height) / 300 - r.height);
+            })
+            .toBeLessThan(2);
+        const rect = (await frameToggle(page).boundingBox())!;
+        const photoArea = (await page
+            .getByRole('heading', { name: answer.name })
+            .locator('..')
+            .boundingBox())!;
+        const image = (await page.getByAltText(answer.name, { exact: true }).boundingBox())!;
+        expect(Math.abs(image.x - photoArea.x)).toBeLessThan(2);
+        expect(Math.abs(image.width - photoArea.width)).toBeLessThanOrEqual(2);
+        expect(image).toEqual(rect);
+        expect(photoArea.y).toBeGreaterThanOrEqual(image.y + image.height);
+        const frame = (await page.getByTestId('subject-frame').boundingBox())!;
+        expect(Math.abs(frame.x - rect.x - rect.width * 0.1)).toBeLessThan(2);
+        expect(Math.abs(frame.y - rect.y - rect.height * 0.2)).toBeLessThan(2);
+        await page.screenshot({ path: info.outputPath('portrait.png'), scale: 'css', fullPage: true });
+        await menu(page);
+        await page.getByRole('button', { name: '範囲を選んで調べる' }).click();
+        await expect(page.getByText('画像で見比べる')).toHaveCount(0);
+        await target.click({ position: { x: 10, y: 10 } });
+        const corner = await page.getByTestId('selection-frame').evaluate((element) => {
+            const r = element.getBoundingClientRect();
+            const image = document.querySelector('main img')!.getBoundingClientRect();
+            return [r.left - image.left, r.top - image.top];
+        });
+        expect(corner).toEqual([0, 0]);
+        await page.getByRole('button', { name: 'やめる' }).click();
+        await expect(page.getByText('画像で見比べる')).toBeVisible();
     });
-    const picker = page.waitForEvent('filechooser');
-    await camera(page).click();
-    await page.getByRole('button', { name: '同意して写真を選ぶ' }).click();
-    await (await picker).setFiles({ ...photo, buffer: Buffer.from(data, 'base64') });
-    await expect(page.getByRole('heading', { name: answer.name })).toBeVisible();
-    const target = page.getByRole('button', { name: '写真の中で調べたいものを選ぶ' });
-    await expect(frameToggle(page)).toBeVisible();
-    await expect
-        .poll(async () => {
-            const r = (await frameToggle(page).boundingBox())!;
-            return Math.abs(r.width * 2 - r.height);
-        })
-        .toBeLessThan(2);
-    const rect = (await frameToggle(page).boundingBox())!;
-    const frame = (await page.getByTestId('subject-frame').boundingBox())!;
-    expect(Math.abs(frame.x - rect.x - rect.width * 0.1)).toBeLessThan(2);
-    expect(Math.abs(frame.y - rect.y - rect.height * 0.2)).toBeLessThan(2);
-    await menu(page);
-    await page.getByRole('button', { name: '範囲を選んで調べる' }).click();
-    await expect(page.getByText('画像で見比べる')).toHaveCount(0);
-    await target.click({ position: { x: 4, y: 4 } });
-    await page.getByRole('button', { name: 'やめる' }).click();
-    await expect(page.getByText('画像で見比べる')).toBeVisible();
-});
+}
 
 test('an unidentified photo stays in the library without asking for a replacement', async ({
     page,
